@@ -1,14 +1,11 @@
-import yfinance as yf
-from pycoingecko import CoinGeckoAPI
 import pandas as pd
 import requests
-import time
+import streamlit as st
+from pycoingecko import CoinGeckoAPI
 
 cg = CoinGeckoAPI()
 
-# --- MAPEO ESTRICTO DE CRIPTOS ---
-# Todo lo que esté aquí, SE PIDE A COINGECKO.
-# Lo que NO esté aquí, se asume que es ACCIÓN (Yahoo).
+# Mapeo Cripto (Esto sigue igual, funciona perfecto)
 MAPEO_COINGECKO = {
     'NOS-USD': 'nosana',
     'SHDW-USD': 'genesysgo-shadow', 
@@ -19,78 +16,79 @@ MAPEO_COINGECKO = {
     'ETH-USD': 'ethereum'
 }
 
-def crear_sesion_camuflada():
-    session = requests.Session()
-    session.headers.update({
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-    })
-    return session
+def obtener_api_key():
+    if "FINNHUB_KEY" in st.secrets:
+        return st.secrets["FINNHUB_KEY"]
+    elif "general" in st.secrets and "FINNHUB_API_KEY" in st.secrets["general"]:
+        return st.secrets["general"]["FINNHUB_API_KEY"]
+    else:
+        return "TU_LLAVE_PEGADA_AQUI_SOLO_COMO_ULTIMO_RECURSO"
 
 def obtener_trm_actual():
+    # TRM Fija por seguridad o podrías usar una API de Forex.
+    # Finnhub también da forex pero usa símbolos distintos (ej: OANDA:USD_COP)
+    # Por estabilidad, dejemos un valor fijo o usa Yahoo solo para esto (menos riesgo de bloqueo al ser 1 sola llamada)
+    return 4180.0 
+
+def obtener_precio_finnhub(ticker, api_key):
+    """Consulta oficial a Finnhub"""
     try:
-        session = crear_sesion_camuflada()
-        trm = yf.Ticker("COP=X", session=session).fast_info.get('last_price')
-        if not trm:
-             trm = yf.Ticker("COP=X", session=session).history(period="1d")['Close'].iloc[-1]
-        return float(trm)
-    except:
-        return 4150.0
+        # Finnhub espera tickers limpios: TSLA, AAPL.
+        # Si tienes tickers raros, podría fallar, pero para stocks USA es perfecto.
+        url = f"https://finnhub.io/api/v1/quote?symbol={ticker}&token={api_key}"
+        response = requests.get(url)
+        data = response.json()
+        
+        # 'c' es el precio actual (Current price)
+        if 'c' in data and data['c'] > 0:
+            return float(data['c'])
+        else:
+            return 0.0
+    except Exception as e:
+        print(f"❌ Error Finnhub ({ticker}): {e}")
+        return 0.0
 
 def obtener_precios(df_inventario):
-    print("📡 Consultando precios con Estrategia Segregada...")
+    print("📡 Consultando precios (Finnhub + CoinGecko)...")
     precios = {}
+    api_key = obtener_api_key()
+    
     tickers = df_inventario['ticker'].unique()
     
-    # --- GRUPO 1: CRIPTOS (CoinGecko) ---
-    # Identificamos cuáles de tus tickers están en el mapa de criptos
+    # Separamos Cripto vs Acciones
     tickers_cripto = [t for t in tickers if t in MAPEO_COINGECKO]
+    tickers_acciones = [t for t in tickers if t not in MAPEO_COINGECKO]
     
+    # 1. ACCIONES (Vía Finnhub)
+    if tickers_acciones:
+        print(f"   🏢 Finnhub procesando: {tickers_acciones}")
+        for t in tickers_acciones:
+            # Quitamos espacios por si acaso
+            clean_ticker = t.strip().upper()
+            
+            # Caso especial: Si usaste STKE en Yahoo, verifica si en Finnhub es igual.
+            # Normalmente es igual.
+            
+            price = obtener_precio_finnhub(clean_ticker, api_key)
+            if price > 0:
+                precios[t] = price
+                print(f"      ✅ {t}: ${price}")
+            else:
+                print(f"      ⚠️ {t}: No data en Finnhub")
+                precios[t] = 0.0
+
+    # 2. CRIPTOS (Vía CoinGecko)
     if tickers_cripto:
-        print(f"   🦎 CoinGecko consultando: {tickers_cripto}")
+        # ... (Tu lógica de CoinGecko que ya funcionaba bien) ...
         try:
             ids_cg = [MAPEO_COINGECKO[t] for t in tickers_cripto]
-            # Hacemos una sola llamada eficiente
             data_cg = cg.get_price(ids=ids_cg, vs_currencies='usd')
-            
             for t in tickers_cripto:
                 cg_id = MAPEO_COINGECKO[t]
                 if cg_id in data_cg:
                     precios[t] = data_cg[cg_id]['usd']
-                else:
-                    precios[t] = 0.0 # No encontrado en CG
-        except Exception as e:
-            print(f"   ⚠️ Error masivo CoinGecko: {e}")
-            # Si falla masivo, asignamos 0 temporalmente para no romper el script
-            for t in tickers_cripto: precios[t] = 0.0
-
-    # --- GRUPO 2: ACCIONES (Yahoo Finance) ---
-    # Todo lo que no sea cripto, va a Yahoo
-    tickers_acciones = [t for t in tickers if t not in MAPEO_COINGECKO]
-    
-    if tickers_acciones:
-        print(f"   🟣 Yahoo Finance consultando: {tickers_acciones}")
-        session = crear_sesion_camuflada()
-        
-        for t in tickers_acciones:
-            try:
-                # Pequeña pausa para no saturar y que nos bloqueen
-                time.sleep(0.5) 
-                
-                ticker_obj = yf.Ticker(t, session=session)
-                price = ticker_obj.fast_info.get('last_price')
-                
-                if price is None or str(price) == 'nan':
-                     hist = ticker_obj.history(period="1d")
-                     if not hist.empty:
-                         price = hist['Close'].iloc[-1]
-                
-                if price and str(price) != 'nan':
-                    precios[t] = float(price)
-                else:
-                    precios[t] = 0.0
-            except Exception as e:
-                print(f"   ❌ Error Yahoo con {t}: {e}")
-                precios[t] = 0.0
+        except:
+            pass
 
     # Mapeo final
     df_inventario['precio_market'] = df_inventario['ticker'].map(precios).fillna(0.0)
