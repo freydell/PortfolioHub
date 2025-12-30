@@ -1,6 +1,7 @@
 import yfinance as yf
 from pycoingecko import CoinGeckoAPI
 import pandas as pd
+import requests # Necesario para el disfraz
 
 cg = CoinGeckoAPI()
 
@@ -13,12 +14,22 @@ MAPEO_COINGECKO = {
     'BTC-USD': 'bitcoin'
 }
 
+def crear_sesion_camuflada():
+    """Crea una sesión que simula ser un navegador Chrome"""
+    session = requests.Session()
+    session.headers.update({
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+    })
+    return session
+
 def obtener_trm_actual():
     try:
-        # Usamos fast_info para la TRM también, es más rápido
-        trm = yf.Ticker("COP=X").fast_info.get('last_price')
+        session = crear_sesion_camuflada()
+        # Pasamos la sesión al Ticker
+        trm = yf.Ticker("COP=X", session=session).fast_info.get('last_price')
         if not trm:
-             trm = yf.Ticker("COP=X").history(period="1d")['Close'].iloc[-1]
+             # Fallback histórico
+             trm = yf.Ticker("COP=X", session=session).history(period="1d")['Close'].iloc[-1]
         return float(trm)
     except:
         return 4150.0
@@ -28,16 +39,21 @@ def obtener_precios(df_inventario):
     precios = {}
     tickers = df_inventario['ticker'].unique()
     
-    # 1. YAHOO FINANCE (Método Individual - Compatible con la Nube)
+    # Preparamos el camuflaje
+    session = crear_sesion_camuflada()
+    
+    # 1. YAHOO FINANCE
     lista_yf = [t for t in tickers if t not in ['NOS-USD', 'SHDW-USD', 'JUP-USD', 'JTO-USD']]
     
     for t in lista_yf:
         try:
-            # Este método 'fast_info' es el que arregla el problema de los ceros
-            ticker_obj = yf.Ticker(t)
+            # Inyectamos la sesión aquí
+            ticker_obj = yf.Ticker(t, session=session)
+            
+            # Intento 1: Fast Info
             price = ticker_obj.fast_info.get('last_price')
             
-            # Fallback si fast_info falla
+            # Intento 2: History (Respaldo)
             if price is None or str(price) == 'nan':
                  hist = ticker_obj.history(period="1d")
                  if not hist.empty:
@@ -49,10 +65,13 @@ def obtener_precios(df_inventario):
                 precios[t] = 0.0
                 
         except Exception as e:
+            # ESTO ES CLAVE: Si falla en nube, queremos saber por qué.
+            # Puedes descomentar la siguiente línea si quieres ver el error en la web:
+            # import streamlit as st; st.error(f"Error con {t}: {e}")
             print(f"Error con {t}: {e}")
             precios[t] = 0.0
 
-    # 2. COINGECKO
+    # 2. COINGECKO (Igual que antes)
     faltantes = [t for t in tickers if t not in precios]
     if faltantes:
         ids_cg = [MAPEO_COINGECKO.get(t, t.lower()) for t in faltantes if MAPEO_COINGECKO.get(t, t.lower())]
