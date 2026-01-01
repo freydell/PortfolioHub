@@ -4,9 +4,9 @@ from google.oauth2.service_account import Credentials
 import os
 import json
 import time
-import requests
 from datetime import datetime, timedelta
 from pycoingecko import CoinGeckoAPI
+import yfinance as yf # <--- La nueva arma secreta
 
 # --- CONFIGURACIÓN ---
 SHEET_ID = "1Ho60bpw8w7L4XFkFmYtDX89LNDEgdNiiU9EQSZDOoxI"
@@ -21,7 +21,7 @@ MAPEO_COINGECKO = {
 
 cg = CoinGeckoAPI()
 
-# --- AUTENTICACIÓN ---
+# --- AUTENTICACIÓN GOOGLE ---
 def conectar_google():
     creds_json = os.environ.get("GCP_SERVICE_ACCOUNT")
     if creds_json:
@@ -31,62 +31,70 @@ def conectar_google():
         creds = Credentials.from_service_account_file("credentials.json", scopes=["https://www.googleapis.com/auth/spreadsheets"])
     return gspread.authorize(creds)
 
-def obtener_finnhub_key():
-    key = os.environ.get("FINNHUB_KEY", "")
-    return key.strip() # Quitamos espacios en blanco por seguridad
-
 # --- FUNCIONES DE DESCARGA ---
-def fetch_finnhub_history(ticker, start_date, end_date):
-    api_key = obtener_finnhub_key()
-    ts_start = int(start_date.timestamp())
-    ts_end = int(end_date.timestamp()) + 86400
-    
-    url = f"https://finnhub.io/api/v1/stock/candle?symbol={ticker}&resolution=D&from={ts_start}&to={ts_end}&token={api_key}"
+
+def fetch_stock_history_yfinance(ticker, start_date):
+    """Descarga historia usando Yahoo Finance (Funciona bien en GitHub Actions)."""
     try:
-        r = requests.get(url)
-        data = r.json()
+        # yfinance maneja los tickers crypto con sufijo -USD, pero las acciones normal
+        # Si el ticker es cripto y llega aquí por error, lo intentamos arreglar, pero idealmente va a CoinGecko
+        print(f"   👉 Consultando Yahoo Finance para {ticker}...")
         
-        # Finnhub devuelve 's': 'ok' si todo bien, o 'no_data' / error
-        if data.get('s') == 'ok':
-            df = pd.DataFrame({'fecha': pd.to_datetime(data['t'], unit='s'), 'ticker': ticker, 'precio_cierre': data['c']})
+        # Descarga masiva optimizada
+        df = yf.download(ticker, start=start_date, end=datetime.now(), progress=False)
+        
+        if not df.empty:
+            # yfinance devuelve MultiIndex en columnas a veces, simplificamos
+            if isinstance(df.columns, pd.MultiIndex):
+                df = df['Close'] # Tomamos solo el cierre
+                df = df.reset_index() # Fecha pasa a ser columna
+                df.columns = ['fecha', 'precio_cierre']
+            else:
+                df = df.reset_index()
+                df = df[['Date', 'Close']]
+                df.columns = ['fecha', 'precio_cierre']
+            
+            df['ticker'] = ticker
+            # Asegurar formato fecha y limpieza de timezone
+            df['fecha'] = pd.to_datetime(df['fecha']).dt.tz_localize(None).dt.normalize()
             return df
-        else:
-            # Aquí capturamos por qué fallan las acciones
-            print(f"⚠️ Finnhub {ticker} respondió: {data}")
+            
     except Exception as e:
-        print(f"❌ Error Conexión Finnhub {ticker}: {e}")
+        print(f"❌ Error Yahoo Finance {ticker}: {e}")
+    
     return pd.DataFrame()
 
 def fetch_coingecko_history(ticker, start_date):
-    # CORRECCIÓN 1: Límite estricto de 365 días para Free Tier
-    limite_free_tier = datetime.now() - timedelta(days=364)
+    # Límite estricto de 365 días para Free Tier
+    # Calculamos la diferencia en días
+    dias_diferencia = (datetime.now() - start_date).days
     
-    if start_date < limite_free_tier:
-        print(f"⏳ Ajustando fecha {ticker} al límite de 365 días (Restricción API Gratis).")
-        start_date = limite_free_tier
+    # Si pedimos más de 365, CoinGecko falla. Ajustamos a 365 exactos.
+    if dias_diferencia >= 365:
+        print(f"   ⏳ Limitando {ticker} a 365 días (Límite API).")
+        days_param = '365' 
+        # Ajustamos start_date solo para filtrar el resultado después, la API trae los últimos 365
+        start_date = datetime.now() - timedelta(days=365) 
+    else:
+        days_param = str(dias_diferencia + 1) # +1 para asegurar el día de hoy
 
-    days = (datetime.now() - start_date).days + 2
     cg_id = MAPEO_COINGECKO.get(ticker)
-    
     if not cg_id: return pd.DataFrame()
     
     try:
-        data = cg.get_coin_market_chart_by_id(id=cg_id, vs_currency='usd', days=days)
+        data = cg.get_coin_market_chart_by_id(id=cg_id, vs_currency='usd', days=days_param)
         if 'prices' in data:
             df = pd.DataFrame(data['prices'], columns=['timestamp', 'precio_cierre'])
             df['fecha'] = pd.to_datetime(df['timestamp'], unit='ms').dt.normalize()
             df['ticker'] = ticker
             return df[df['fecha'] >= start_date][['fecha', 'ticker', 'precio_cierre']]
-        else:
-             print(f"⚠️ CoinGecko {ticker} error: {data}")
     except Exception as e:
-        # Imprimimos el error pero no rompemos el ciclo
         print(f"❌ Error CoinGecko {ticker}: {e}")
     return pd.DataFrame()
 
 # --- MAIN ---
 def main():
-    print("🤖 Iniciando Robot (V2.0 - Corrección Fechas)...")
+    print("🤖 Iniciando Robot V3 (Yahoo Finance + CoinGecko Fix)...")
     client = conectar_google()
     
     # 1. Leer Activos
@@ -100,8 +108,7 @@ def main():
         return
 
     tickers_activos = df_trx['ticker'].astype(str).str.upper().str.strip().unique()
-    print(f"✅ Activos a buscar: {tickers_activos}")
-
+    
     # 2. Leer DB
     sheet_db = client.open_by_key(SHEET_ID).worksheet(SHEET_DB)
     data_db = sheet_db.get_all_values()
@@ -116,6 +123,7 @@ def main():
     hoy = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
     
     for ticker in tickers_activos:
+        # Calcular fecha de inicio
         if not df_db.empty and ticker in df_db['ticker'].values:
             ultima_fecha = df_db[df_db['ticker'] == ticker]['fecha'].max()
             start_date = ultima_fecha + timedelta(days=1) if pd.notna(ultima_fecha) else datetime(2025, 1, 1)
@@ -125,29 +133,39 @@ def main():
         if start_date > hoy:
             continue
             
-        print(f"📥 Descargando {ticker} desde {start_date.date()}... ", end="")
+        print(f"📥 Buscando {ticker} desde {start_date.date()}... ")
         
         df_new = pd.DataFrame()
+        
+        # ESTRATEGIA HÍBRIDA
         if ticker in MAPEO_COINGECKO:
             df_new = fetch_coingecko_history(ticker, start_date)
         else:
-            df_new = fetch_finnhub_history(ticker, start_date, hoy)
-            time.sleep(1.0)
+            # Acciones -> Yahoo Finance
+            df_new = fetch_stock_history_yfinance(ticker, start_date)
             
         if not df_new.empty:
-            print(f"✅ ¡{len(df_new)} OK!")
+            print(f"   ✅ ¡{len(df_new)} días encontrados!")
             df_new['fecha_str'] = df_new['fecha'].dt.strftime('%Y-%m-%d')
             for _, row in df_new.iterrows():
-                nuevos_registros.append([row['fecha_str'], row['ticker'], float(row['precio_cierre'])])
+                # Validación de seguridad: Precio debe ser positivo
+                precio = float(row['precio_cierre'])
+                if precio > 0:
+                    nuevos_registros.append([row['fecha_str'], row['ticker'], precio])
         else:
-            print("⚠️ 0 datos.")
+            print("   ⚠️ No se encontraron datos.")
 
     if nuevos_registros:
-        print(f"💾 Guardando {len(nuevos_registros)} registros...")
-        sheet_db.append_rows(nuevos_registros)
-        print("🎉 ¡Base de datos actualizada!")
+        print(f"💾 Guardando {len(nuevos_registros)} registros en la nube...")
+        # Loteamos por seguridad (Google Sheets a veces falla con muchos datos de golpe)
+        chunk_size = 500
+        for i in range(0, len(nuevos_registros), chunk_size):
+            chunk = nuevos_registros[i:i + chunk_size]
+            sheet_db.append_rows(chunk)
+            print(f"   ... Lote {i // chunk_size + 1} guardado.")
+        print("🎉 ¡Sincronización Completada!")
     else:
-        print("💤 Sin datos nuevos.")
+        print("💤 Todo está al día.")
 
 if __name__ == "__main__":
     main()

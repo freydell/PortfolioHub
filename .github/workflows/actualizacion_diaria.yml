@@ -21,7 +21,7 @@ jobs:
 
     - name: Instalar librerías
       run: |
-        pip install pandas gspread google-auth requests pycoingecko
+        pip install pandas gspread google-auth requests pycoingecko yfinance
 
     - name: Ejecutar Robot
       env:
