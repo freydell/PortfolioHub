@@ -80,6 +80,21 @@ def main():
     sheet_trx = client.open_by_key(SHEET_ID).worksheet(SHEET_TRX)
     data_trx = sheet_trx.get_all_values()
     df_trx = pd.DataFrame(data_trx[1:], columns=[h.strip() for h in data_trx[0]])
+    
+    # --- AGREGA ESTA LÍNEA DE CORRECCIÓN AQUÍ ABAJO 👇 ---
+    # Convertimos todos los encabezados a minúsculas para evitar errores (Ticker -> ticker)
+    df_trx.columns = [c.lower().strip() for c in df_trx.columns]
+    # -----------------------------------------------------
+
+    # Imprimimos para verificar (esto saldrá en el log si vuelve a fallar)
+    print(f"Columnas detectadas en Excel: {df_trx.columns.tolist()}")
+
+    # Ahora sí buscamos 'ticker' seguro
+    if 'ticker' not in df_trx.columns:
+        print("❌ ERROR CRÍTICO: No encuentro la columna 'ticker' en tu hoja de Excel.")
+        print("Por favor verifica que en la fila 1 de 'Hoja 5' tengas una columna llamada 'Ticker'.")
+        return
+
     tickers_activos = df_trx['ticker'].astype(str).str.upper().str.strip().unique()
     
     # 2. Leer DB Actual
