@@ -8,6 +8,7 @@ from datetime import datetime
 SHEET_ID = "1Ho60bpw8w7L4XFkFmYtDX89LNDEgdNiiU9EQSZDOoxI"
 SHEET_TRX = "Hoja 5"
 SHEET_DB = "db_precios"
+SHEET_USERS = "Usuarios" # <--- NUEVA HOJA
 
 # --- CONEXIÓN ---
 def conectar_google():
@@ -18,11 +19,27 @@ def conectar_google():
         else:
             creds = Credentials.from_service_account_file("credentials.json", scopes=scope)
     except:
+        # Fallback para desarrollo local
         creds = Credentials.from_service_account_file("credentials.json", scopes=scope)
     return gspread.authorize(creds)
 
-def cargar_datos_generales():
-    """Carga Transacciones y Precios Históricos en paralelo."""
+def cargar_usuarios():
+    """Carga la base de datos de usuarios para el Login."""
+    client = conectar_google()
+    try:
+        sheet = client.open_by_key(SHEET_ID).worksheet(SHEET_USERS)
+        data = sheet.get_all_values()
+        # Asumimos que la fila 1 son headers: usuario, password, id_cliente, nombre
+        return pd.DataFrame(data[1:], columns=[h.strip().lower() for h in data[0]])
+    except Exception as e:
+        st.error(f"Error cargando usuarios: {e}")
+        return pd.DataFrame()
+
+def cargar_datos_generales(cliente_id_filtro=None):
+    """
+    Carga Transacciones y Precios.
+    Si se pasa 'cliente_id_filtro', filtra las transacciones para ese cliente.
+    """
     client = conectar_google()
     
     # 1. Transacciones
@@ -30,11 +47,21 @@ def cargar_datos_generales():
         sheet_trx = client.open_by_key(SHEET_ID).worksheet(SHEET_TRX)
         data_trx = sheet_trx.get_all_values()
         df_trx = pd.DataFrame(data_trx[1:], columns=[h.strip() for h in data_trx[0]])
+        
+        # --- FILTRADO DE SEGURIDAD ---
+        if cliente_id_filtro:
+            # Aseguramos que ambos sean strings para comparar
+            df_trx['ID_CLI'] = df_trx['ID_CLI'].astype(str).str.strip()
+            cliente_id_str = str(cliente_id_filtro).strip()
+            
+            # Filtramos: Solo dejamos pasar las filas de este cliente
+            df_trx = df_trx[df_trx['ID_CLI'] == cliente_id_str]
+            
     except Exception as e:
         st.error(f"Error cargando transacciones: {e}")
         df_trx = pd.DataFrame()
     
-    # 2. DB Precios (Llenada por el Robot)
+    # 2. DB Precios (Esta es compartida para todos, no se filtra)
     try:
         sheet_db = client.open_by_key(SHEET_ID).worksheet(SHEET_DB)
         data_db = sheet_db.get_all_values()
@@ -52,11 +79,14 @@ def procesar_transacciones(df):
     """Limpia los datos crudos."""
     if df.empty: return df
     
+    # Normalizamos nombres de columnas
     df.columns = [c.strip().lower().replace(' ', '_') for c in df.columns]
     
     # Limpieza numérica
-    for col in ['cantidad', 'costo_total_usd']:
+    cols_numericas = ['cantidad', 'costo_total_usd', 'precio_x_unit_usd', 'comision_usd']
+    for col in cols_numericas:
         if col in df.columns:
+            # Quitamos comas y convertimos a numero
             df[col] = pd.to_numeric(df[col].astype(str).str.replace(',', ''), errors='coerce').fillna(0)
     
     if 'ticker' in df.columns:
@@ -64,7 +94,8 @@ def procesar_transacciones(df):
     
     # Fecha (Importante para la gráfica)
     if 'fecha' in df.columns:
-        df['fecha'] = pd.to_datetime(df['fecha'], errors='coerce')
+        # Intentamos varios formatos por si acaso (dd/mm/yy o yyyy-mm-dd)
+        df['fecha'] = pd.to_datetime(df['fecha'], dayfirst=True, errors='coerce')
         
     return df
 
@@ -76,7 +107,10 @@ def calcular_kardex(df):
 
     for index, row in df.iterrows():
         ticker = row['ticker']
-        tipo = row['tipo_trx'].upper().strip()
+        # Validar que tipo_trx exista
+        if 'tipo_trx' not in row or pd.isna(row['tipo_trx']): continue
+            
+        tipo = str(row['tipo_trx']).upper().strip()
         cantidad = abs(row['cantidad'])
         total_dinero = abs(row['costo_total_usd'])
 
@@ -88,6 +122,7 @@ def calcular_kardex(df):
             portfolio[ticker]['costo_total_usd'] += total_dinero
             
         elif tipo in ['VENTA', 'LIQUIDACION', 'PERP_LOSS']:
+            # Lógica FIFO/Promedio
             if portfolio[ticker]['cantidad'] > 0:
                 costo_promedio = portfolio[ticker]['costo_total_usd'] / portfolio[ticker]['cantidad']
             else:
@@ -96,7 +131,7 @@ def calcular_kardex(df):
             portfolio[ticker]['cantidad'] -= cantidad
             portfolio[ticker]['costo_total_usd'] -= costo_promedio * cantidad
             
-            # Limpieza de residuos por decimales
+            # Limpieza de residuos
             if portfolio[ticker]['cantidad'] <= 0.000001: 
                 portfolio[ticker]['cantidad'] = 0
                 portfolio[ticker]['costo_total_usd'] = 0
@@ -104,73 +139,56 @@ def calcular_kardex(df):
     data_final = []
     for ticker, values in portfolio.items():
         if values['cantidad'] > 0.000001:
-            data_final.append(values | {'ticker': ticker}) # Unimos diccionarios
+            data_final.append(values | {'ticker': ticker}) 
             
     return pd.DataFrame(data_final)
 
-# --- LÓGICA GRÁFICA (CRUCE HISTÓRICO AVANZADO) ---
+# --- LÓGICA GRÁFICA ---
 def preparar_datos_grafico(df_trx, df_precios_db):
-    """
-    Cruza el inventario diario con los precios históricos usando Forward Fill.
-    Soluciona el problema de fines de semana vacíos en acciones.
-    """
+    """Cruza historial con precios."""
     if df_trx.empty or df_precios_db.empty:
         return pd.DataFrame()
 
-    # 1. Preparar Transacciones
     df = df_trx.copy()
     df = df.dropna(subset=['fecha'])
     
-    # NORMALIZACIÓN DE FECHAS (CLAVE PARA EL CRUCE EXACTO) 🔑
-    # Forzamos que todas las fechas sean YYYY-MM-DD 00:00:00 sin zona horaria
+    # Normalización Fechas
     df['fecha'] = pd.to_datetime(df['fecha']).dt.normalize().dt.tz_localize(None)
     
-    # Calculamos flujos (+ Compras, - Ventas)
-    df['flujo_qty'] = df.apply(lambda x: x['cantidad'] if x['tipo_trx'].upper() == 'COMPRA' else -x['cantidad'], axis=1)
-    df['flujo_dinero'] = df.apply(lambda x: x['costo_total_usd'] if x['tipo_trx'].upper() == 'COMPRA' else -x['costo_total_usd'], axis=1)
+    # Flujos
+    df['flujo_qty'] = df.apply(lambda x: x['cantidad'] if str(x['tipo_trx']).upper() == 'COMPRA' else -x['cantidad'], axis=1)
+    df['flujo_dinero'] = df.apply(lambda x: x['costo_total_usd'] if str(x['tipo_trx']).upper() == 'COMPRA' else -x['costo_total_usd'], axis=1)
 
-    # 2. Crear Línea de Tiempo Maestra (Lunes a Domingo)
+    # Precios
     df_precios_db['fecha'] = pd.to_datetime(df_precios_db['fecha']).dt.normalize().dt.tz_localize(None)
-    df_precios_db['precio_cierre'] = pd.to_numeric(df_precios_db['precio_cierre'])
+    df_precios_db['precio_cierre'] = pd.to_numeric(df_precios_db['precio_cierre'], errors='coerce')
     
     min_date = df['fecha'].min()
     max_date = datetime.now()
     
-    # Generamos rango completo diario
+    if pd.isna(min_date): return pd.DataFrame() # Si no hay fechas válidas
+
     all_dates = pd.date_range(start=min_date, end=max_date, freq='D').normalize().tz_localize(None)
 
-    # 3. Calcular Inventario Diario Acumulado
-    # Pivotamos: Filas=Días, Cols=Tickers, Val=Cantidad
+    # Inventario Diario
     pivot_qty = df.pivot_table(index='fecha', columns='ticker', values='flujo_qty', aggfunc='sum').fillna(0)
-    # Reindexamos para incluir días sin movimientos y hacemos suma acumulada
     daily_holdings = pivot_qty.reindex(all_dates).fillna(0).cumsum()
 
-    # 4. Calcular Inversión Neta Diaria (Línea Punteada)
+    # Inversión
     pivot_cost = df.groupby('fecha')['flujo_dinero'].sum().reindex(all_dates).fillna(0).cumsum()
 
-    # 5. Preparar Precios (EL FIX DE FIN DE SEMANA) 🛠️
+    # Cruce Precios
     pivot_prices = df_precios_db.pivot_table(index='fecha', columns='ticker', values='precio_cierre')
-    
-    # A. Expandimos para tener todos los días (Sábados y Domingos quedarán como NaN)
-    pivot_prices = pivot_prices.reindex(all_dates)
-    
-    # B. Forward Fill: Rellenamos huecos con el último precio conocido (Viernes -> Sábado)
-    pivot_prices = pivot_prices.ffill() 
-    
-    # C. Backward Fill (Solo por seguridad si falta el primer día)
-    pivot_prices = pivot_prices.bfill()
+    pivot_prices = pivot_prices.reindex(all_dates).ffill().bfill()
 
-    # 6. Calcular Valor Total (Matricial)
-    # Multiplicamos Holdings * Precio (Solo columnas coincidentes)
+    # Valor Total
     common_cols = daily_holdings.columns.intersection(pivot_prices.columns)
     valor_diario = daily_holdings[common_cols].multiply(pivot_prices[common_cols], axis=0).sum(axis=1)
 
-    # 7. Empaquetar Resultado Final
     history = pd.DataFrame({
         'fecha': all_dates,
         'valor_total': valor_diario,
         'costo_inversion': pivot_cost
     })
 
-    # Retornamos solo desde que hay inversión real
     return history[history['costo_inversion'] > 0]
