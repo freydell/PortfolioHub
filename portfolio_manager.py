@@ -192,3 +192,29 @@ def preparar_datos_grafico(df_trx, df_precios_db):
     })
 
     return history[history['costo_inversion'] > 0]
+
+# --- GESTIÓN DE USUARIOS (ADMIN) ---
+def crear_nuevo_usuario(datos_usuario):
+    """
+    Registra un nuevo usuario en la hoja 'Usuarios'.
+    datos_usuario: lista [usuario, password, id_cliente, nombre, rol, pyme_asociada]
+    """
+    try:
+        client = conectar_google()
+        sheet = client.open_by_key(SHEET_ID).worksheet(SHEET_USERS)
+        
+        # Validación simple: Verificar si el usuario ya existe
+        usuarios_existentes = sheet.col_values(1) # Columna 'usuario'
+        if datos_usuario[0] in usuarios_existentes:
+            return False, "El nombre de usuario ya existe."
+            
+        # Validación de ID: Verificar si el ID ya existe
+        ids_existentes = sheet.col_values(3) # Columna 'id_cliente'
+        if str(datos_usuario[2]) in ids_existentes:
+            return False, "Este ID de cliente ya está registrado."
+
+        # Guardar
+        sheet.append_row(datos_usuario)
+        return True, "Usuario creado exitosamente."
+    except Exception as e:
+        return False, f"Error de conexión: {str(e)}"

@@ -43,6 +43,14 @@ st.markdown("""
     
     /* Ajuste Tabs */
     .stTabs [data-baseweb="tab-list"] { gap: 10px; border-bottom: 1px solid #222; }
+    
+    /* Estilo especial para Panel Admin */
+    .admin-header {
+        color: #00FFA3;
+        border-bottom: 1px solid #333;
+        padding-bottom: 10px;
+        margin-bottom: 20px;
+    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -73,7 +81,7 @@ def check_login(username, password):
 def login_screen():
     col1, col2, col3 = st.columns([1, 1, 1])
     with col2:
-        st.markdown("<div style='text-align: center; margin-bottom: 20px;'><h1>🔐 Acceso Clientes</h1></div>", unsafe_allow_html=True)
+        st.markdown("<div style='text-align: center; margin-bottom: 20px;'><h1>🔐 Acceso</h1></div>", unsafe_allow_html=True)
         
         with st.form("login_form"):
             username = st.text_input("Usuario")
@@ -125,11 +133,244 @@ def load_data(client_id):
         st.session_state['df_final_base'] = df_final
         st.session_state['trm'] = trm
 
-# --- FLUJO PRINCIPAL ---
-if not st.session_state.authenticated:
-    login_screen()
-else:
-    # --- APP PRINCIPAL (DASHBOARD) ---
+# ==============================================================================
+#  NUEVO: PANEL DE ADMINISTRACIÓN (PYME) CON VISIÓN GLOBAL
+# ==============================================================================
+def admin_dashboard():
+    # Obtener datos de la PYME logueada
+    pyme_nombre = st.session_state.user_info.get('nombre', 'Admin')
+    pyme_asociada = st.session_state.user_info.get('pyme_asociada', 'General')
+    
+    st.markdown(f"<h2 class='admin-header'>🛠️ Panel de Gestión: {pyme_asociada}</h2>", unsafe_allow_html=True)
+    
+    # Nuevas Pestañas: Dashboard Global va primero
+    tab_global, tab_clientes, tab_crear, tab_carga = st.tabs(["📊 Visión Global", "👥 Mis Clientes", "👤 Crear Nuevo", "📤 Cargar Datos"])
+    
+    # --------------------------------------------------------------------------
+    # TAB 1: VISIÓN GLOBAL DEL PORTAFOLIO (SUPER PODER 🦅)
+    # --------------------------------------------------------------------------
+    with tab_global:
+        st.markdown("### 🌎 Estado Total de Activos Bajo Gestión")
+        
+        # 1. Identificar a los clientes de esta PYME
+        df_all_users = portfolio_manager.cargar_usuarios()
+        
+        if df_all_users.empty:
+            st.warning("No se pudo cargar la base de usuarios.")
+            return
+
+        # Lista de IDs que pertenecen a esta PYME
+        ids_mis_clientes = df_all_users[
+            (df_all_users['pyme_asociada'] == pyme_asociada) & 
+            (df_all_users['rol'] == 'cliente')
+        ]['id_cliente'].astype(str).tolist()
+        
+        if not ids_mis_clientes:
+            st.info("Aún no tienes clientes registrados para calcular el portafolio global.")
+        else:
+            with st.spinner("Consolidando portafolios de todos los clientes..."):
+                # A. Cargar TODAS las transacciones
+                df_raw_all, df_precios_db = portfolio_manager.cargar_datos_generales(cliente_id_filtro=None)
+                
+                # B. Filtrar solo las transacciones de MIS clientes
+                if not df_raw_all.empty:
+                    # Normalizamos nombre de columna ID por si acaso
+                    col_id_raw = 'ID_CLI' if 'ID_CLI' in df_raw_all.columns else 'id_cli'
+                    
+                    if col_id_raw in df_raw_all.columns:
+                        df_raw_all[col_id_raw] = df_raw_all[col_id_raw].astype(str).str.strip()
+                        df_trx_pyme = df_raw_all[df_raw_all[col_id_raw].isin(ids_mis_clientes)].copy()
+                    else:
+                        st.error(f"No se encontró la columna de ID Cliente ({col_id_raw}) en el archivo de transacciones.")
+                        df_trx_pyme = pd.DataFrame()
+                else:
+                    df_trx_pyme = pd.DataFrame()
+
+            if df_trx_pyme.empty:
+                st.warning("Tus clientes aún no tienen transacciones registradas.")
+            else:
+                # --- PROCESAMIENTO GLOBAL ---
+                df_clean_global = portfolio_manager.procesar_transacciones(df_trx_pyme)
+                inventario_global = portfolio_manager.calcular_kardex(df_clean_global)
+                df_final_global = market_data.obtener_precios(inventario_global)
+                
+                # Enriquecer datos globales
+                if 'categoria' in df_clean_global.columns:
+                    mapa_cat = df_clean_global[['ticker', 'categoria']].drop_duplicates(subset='ticker').set_index('ticker')['categoria']
+                    df_final_global['categoria'] = df_final_global['ticker'].map(mapa_cat).fillna('Otros').str.upper()
+                else:
+                    df_final_global['categoria'] = 'SIN CATEGORIA'
+
+                trm_global = market_data.obtener_trm_actual()
+                df_final_global['valor_usd'] = df_final_global['precio_market'] * df_final_global['cantidad']
+                df_final_global['costo_promedio'] = df_final_global.apply(lambda x: x['costo_total_usd'] / x['cantidad'] if x['cantidad'] > 0 else 0, axis=1)
+                df_final_global['PnL_Unitaria'] = df_final_global['valor_usd'] - df_final_global['costo_total_usd']
+
+                # --- KPI CARD GLOBAL ---
+                total_aum = df_final_global['valor_usd'].sum()
+                total_inv_base = df_final_global['costo_total_usd'].sum()
+                pnl_global = total_aum - total_inv_base
+                pnl_pct_global = (pnl_global / total_inv_base * 100) if total_inv_base > 0 else 0
+                
+                color_pnl = "#00FFA3" if pnl_global >= 0 else "#FF5252"
+                signo = "+" if pnl_global >= 0 else "-"
+
+                st.markdown(f"""
+                <div class="cyber-card" style="margin-bottom: 20px;">
+                    <div style="display: flex; justify-content: space-between;">
+                        <span class='cyber-detail' style="margin:0;">TOTAL ACTIVOS BAJO GESTIÓN (AUM)</span>
+                        <span>🦅</span>
+                    </div>
+                    <p class='cyber-big'>${total_aum:,.2f}</p>
+                    <p class='cyber-sub' style='color: {color_pnl};'>
+                        {signo}${abs(pnl_global):,.2f} <span style="font-size:0.8em; opacity:0.8;">({signo}{abs(pnl_pct_global):.2f}%)</span>
+                    </p>
+                    <div style="margin-top: 10px; font-size: 0.8rem; color: #888;">
+                        Total invertido por tus clientes: ${total_inv_base:,.2f}
+                    </div>
+                </div>
+                """, unsafe_allow_html=True)
+
+                # --- GRÁFICA HISTÓRICA GLOBAL ---
+                with st.spinner("Generando histórico global..."):
+                    df_history_global = portfolio_manager.preparar_datos_grafico(df_clean_global, df_precios_db)
+                
+                if not df_history_global.empty:
+                    fig_global = go.Figure()
+                    fig_global.add_trace(go.Scatter(x=df_history_global['fecha'], y=df_history_global['valor_total'], 
+                                                  mode='lines', line=dict(color='#00FFA3', width=2), name='AUM Total'))
+                    fig_global.update_layout(template="plotly_dark", height=300, margin=dict(l=0,r=0,t=10,b=10), 
+                                           paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)')
+                    st.plotly_chart(fig_global, use_container_width=True, config={'displayModeBar': False})
+
+                st.divider()
+
+                # --- DESGLOSE ESTRATÉGICO (AHORA CON PESTAÑAS) ---
+                st.subheader("📊 Composición del Portafolio Global")
+                
+                # Pestañas para cambiar la vista de la torta
+                tab_g_activos, tab_g_clientes = st.tabs(["Por Activo", "Por Cliente"])
+                
+                # 1. Gráfico Por Activos
+                with tab_g_activos:
+                    fig_pie = px.pie(df_final_global, values='valor_usd', names='ticker', hole=0.5)
+                    fig_pie.update_traces(marker=dict(line=dict(color='#030303', width=2)))
+                    # Ajuste de altura para que se vea grande y bonito
+                    fig_pie.update_layout(margin=dict(t=20, b=20, l=0, r=0), height=400)
+                    st.plotly_chart(fig_pie, use_container_width=True)
+                
+                # 2. Gráfico Por Clientes
+                with tab_g_clientes:
+                    # Calcular valor por cliente
+                    holdings_por_cliente = df_clean_global.groupby(['id_cli', 'ticker'])['cantidad'].sum().reset_index()
+                    precios_ref = df_final_global[['ticker', 'precio_market']].drop_duplicates()
+                    holdings_por_cliente = holdings_por_cliente.merge(precios_ref, on='ticker', how='left')
+                    holdings_por_cliente['valor_usd'] = holdings_por_cliente['cantidad'] * holdings_por_cliente['precio_market']
+                    
+                    total_por_cliente = holdings_por_cliente.groupby('id_cli')['valor_usd'].sum().reset_index()
+                    
+                    nombres_clientes = df_all_users[['id_cliente', 'nombre']].copy()
+                    nombres_clientes['id_cliente'] = nombres_clientes['id_cliente'].astype(str)
+                    
+                    total_por_cliente = total_por_cliente.merge(nombres_clientes, left_on='id_cli', right_on='id_cliente', how='left')
+                    
+                    if not total_por_cliente.empty:
+                        fig_cli = px.pie(total_por_cliente, values='valor_usd', names='nombre', hole=0.5)
+                        fig_cli.update_traces(marker=dict(line=dict(color='#030303', width=2)))
+                        fig_cli.update_layout(margin=dict(t=20, b=20, l=0, r=0), height=400)
+                        st.plotly_chart(fig_cli, use_container_width=True)
+                    else:
+                        st.info("No hay datos suficientes para el desglose por clientes.")
+
+                # Tabla Resumen (Leaderboard) siempre visible abajo
+                st.markdown("---")
+                st.subheader("🏆 Ranking de Clientes")
+                if 'total_por_cliente' in locals() and not total_por_cliente.empty:
+                    st.dataframe(
+                        total_por_cliente[['nombre', 'valor_usd']].sort_values('valor_usd', ascending=False),
+                        hide_index=True,
+                        use_container_width=True,
+                        column_config={
+                            "nombre": "Cliente",
+                            "valor_usd": st.column_config.NumberColumn("Valor Portafolio", format="$%.2f")
+                        }
+                    )
+
+
+    # --------------------------------------------------------------------------
+    # TAB 2: DIRECTORIO DE CLIENTES (Gestión Básica)
+    # --------------------------------------------------------------------------
+    with tab_clientes:
+        st.markdown("### 📂 Mis Clientes")
+        
+        if not df_all_users.empty and 'pyme_asociada' in df_all_users.columns:
+            mis_clientes = df_all_users[
+                (df_all_users['pyme_asociada'] == pyme_asociada) & 
+                (df_all_users['rol'] == 'cliente')
+            ]
+            
+            if not mis_clientes.empty:
+                st.dataframe(
+                    mis_clientes[['nombre', 'usuario', 'id_cliente']],
+                    hide_index=True,
+                    use_container_width=True,
+                    column_config={
+                        "nombre": "Nombre Inversionista",
+                        "usuario": "Usuario Acceso",
+                        "id_cliente": "ID Enlace Datos"
+                    }
+                )
+                st.caption(f"Total Clientes: {len(mis_clientes)}")
+            else:
+                st.info("Aún no tienes clientes registrados bajo tu empresa.")
+        else:
+            st.error("No se pudo cargar la lista de usuarios.")
+
+    # --------------------------------------------------------------------------
+    # TAB 3: CREAR NUEVO
+    # --------------------------------------------------------------------------
+    with tab_crear:
+        st.markdown("### 👤 Registrar Nuevo Inversionista")
+        st.info("Crea una credencial de acceso para que tu cliente pueda ver su portafolio.")
+        
+        with st.form("form_crear_usuario"):
+            col_a, col_b = st.columns(2)
+            with col_a:
+                nuevo_nombre = st.text_input("Nombre Completo")
+                nuevo_id = st.text_input("Documento ID (Cédula/NIT)")
+            with col_b:
+                nuevo_user = st.text_input("Usuario")
+                nuevo_pass = st.text_input("Contraseña", type="password")
+            
+            submitted = st.form_submit_button("Crear Cliente", use_container_width=True)
+            
+            if submitted:
+                if nuevo_nombre and nuevo_id and nuevo_user and nuevo_pass:
+                    datos_new = [nuevo_user, nuevo_pass, nuevo_id, nuevo_nombre, "cliente", pyme_asociada]
+                    with st.spinner("Registrando..."):
+                        exito, mensaje = portfolio_manager.crear_nuevo_usuario(datos_new)
+                    if exito:
+                        st.success(f"✅ {mensaje}")
+                        time.sleep(1)
+                        st.rerun()
+                    else:
+                        st.error(f"❌ {mensaje}")
+                else:
+                    st.warning("Completa todos los campos.")
+
+    # --------------------------------------------------------------------------
+    # TAB 4: CARGA DE DATOS
+    # --------------------------------------------------------------------------
+    with tab_carga:
+        st.markdown("### 📤 Carga Masiva")
+        st.info("Arrastra aquí los archivos de IBKR o Excel de tus clientes.")
+        st.file_uploader("Subir transacciones", disabled=True)
+        
+# ==============================================================================
+#  PANEL DE CLIENTE (TU DASHBOARD ACTUAL)
+# ==============================================================================
+def cliente_dashboard():
+    # --- LOGICA ORIGINAL DE TU DASHBOARD ---
     
     # Carga de datos si no existen
     if 'datos_cargados' not in st.session_state:
@@ -142,31 +383,25 @@ else:
     trm = st.session_state['trm']
     nombre_cliente = st.session_state.user_info.get('nombre', 'Inversionista')
 
-    # --- SIDEBAR ---
-    with st.sidebar:
-        st.write(f"👤 **{nombre_cliente}**")
-        if st.button("Cerrar Sesión"):
-            st.session_state.clear()
-            st.rerun()
-        st.divider()
-        st.header("FILTROS")
-        
-        # Filtros
-        categorias = sorted(df_final_base['categoria'].unique().tolist()) if not df_final_base.empty else []
-        sel_cat = st.pills("Categoría", categorias, selection_mode="multi", default=categorias)
-        if not sel_cat: sel_cat = categorias
-        
-        df_tickers = df_final_base[df_final_base['categoria'].isin(sel_cat)] if not df_final_base.empty else pd.DataFrame()
-        tickers = sorted(df_tickers['ticker'].unique().tolist()) if not df_tickers.empty else []
-        
-        ver_todos = st.checkbox("Ver todos los activos", value=True)
-        if ver_todos: sel_tick = tickers
-        else: sel_tick = st.multiselect("Activos", tickers, default=tickers)
+    # --- SIDEBAR (FILTROS) ---
+    st.sidebar.header("FILTROS")
+    
+    # Filtros
+    categorias = sorted(df_final_base['categoria'].unique().tolist()) if not df_final_base.empty else []
+    sel_cat = st.sidebar.pills("Categoría", categorias, selection_mode="multi", default=categorias)
+    if not sel_cat: sel_cat = categorias
+    
+    df_tickers = df_final_base[df_final_base['categoria'].isin(sel_cat)] if not df_final_base.empty else pd.DataFrame()
+    tickers = sorted(df_tickers['ticker'].unique().tolist()) if not df_tickers.empty else []
+    
+    ver_todos = st.sidebar.checkbox("Ver todos los activos", value=True)
+    if ver_todos: sel_tick = tickers
+    else: sel_tick = st.sidebar.multiselect("Activos", tickers, default=tickers)
 
     # --- LÓGICA DE FILTRADO DASHBOARD ---
     if not sel_tick:
         st.warning("No hay activos para mostrar.")
-        st.stop()
+        return # Salir de la función si no hay datos
 
     df_final = df_final_base[df_final_base['ticker'].isin(sel_tick)].copy()
     df_clean_filtered = df_clean[df_clean['ticker'].isin(sel_tick)].copy()
@@ -226,14 +461,13 @@ else:
 
     st.divider()
     
-    # --- [RESTAURADO] SECCIÓN DE GRÁFICOS DE TORTA ---
+    # --- GRÁFICOS DE TORTA ---
     st.subheader("📊 Composición Actual")
 
     if not df_final.empty:
         tab_activos, tab_tipo = st.tabs(["Por Activo", "Por Categoría"])
         
         with tab_activos:
-            # Pie Chart con borde oscuro para estilo Cyber
             fig_activos = px.pie(df_final, values='valor_usd', names='ticker', hole=0.5)
             fig_activos.update_traces(marker=dict(line=dict(color='#030303', width=2)))
             fig_activos.update_layout(margin=dict(t=0, b=0, l=0, r=0))
@@ -262,3 +496,29 @@ else:
             "PnL_Unitaria": st.column_config.NumberColumn("P/L", format="$%.2f")
         }
     )
+
+
+# ==============================================================================
+#  FLUJO PRINCIPAL (CONTROLADOR DE TRÁFICO)
+# ==============================================================================
+if not st.session_state.authenticated:
+    login_screen()
+else:
+    # 1. Barra Lateral Común (Usuario + Logout)
+    with st.sidebar:
+        # Mostramos nombre y botón de salida siempre arriba
+        st.write(f"👤 **{st.session_state.user_info.get('nombre', 'Usuario')}**")
+        if st.button("Cerrar Sesión"):
+            st.session_state.clear()
+            st.rerun()
+        st.divider()
+
+    # 2. Router de Vistas según ROL
+    # Si la columna 'rol' no existe o está vacía, asumimos 'cliente' por defecto
+    rol_usuario = st.session_state.user_info.get('rol', 'cliente')
+    
+    if rol_usuario == 'admin':
+        admin_dashboard()
+    else:
+        # Solo cargamos la interfaz de cliente si NO es admin
+        cliente_dashboard()
