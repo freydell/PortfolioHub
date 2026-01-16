@@ -5,6 +5,7 @@ import portfolio_manager
 import market_data
 import plotly.express as px
 import plotly.graph_objects as go
+import numpy as np
 
 # --- CONFIGURACIÓN DE PÁGINA ---
 st.set_page_config(page_title="Inversiones", page_icon="🚀", layout="wide")
@@ -143,58 +144,39 @@ def admin_dashboard():
     
     st.markdown(f"<h2 class='admin-header'>🛠️ Panel de Gestión: {pyme_asociada}</h2>", unsafe_allow_html=True)
     
-    # Nuevas Pestañas: Dashboard Global va primero
-    tab_global, tab_clientes, tab_crear, tab_carga = st.tabs(["📊 Visión Global", "👥 Mis Clientes", "👤 Crear Nuevo", "📤 Cargar Datos"])
-    
-    # --------------------------------------------------------------------------
-    # TAB 1: VISIÓN GLOBAL DEL PORTAFOLIO (SUPER PODER 🦅)
-    # --------------------------------------------------------------------------
-    with tab_global:
-        st.markdown("### 🌎 Estado Total de Activos Bajo Gestión")
-        
-        # 1. Identificar a los clientes de esta PYME
-        df_all_users = portfolio_manager.cargar_usuarios()
-        
-        if df_all_users.empty:
-            st.warning("No se pudo cargar la base de usuarios.")
-            return
+    if st.button("🔄 Actualizar Datos Globales"):
+        if 'admin_data_loaded' in st.session_state:
+            del st.session_state['admin_data_loaded']
+        st.rerun()
 
-        # Lista de IDs que pertenecen a esta PYME
-        ids_mis_clientes = df_all_users[
-            (df_all_users['pyme_asociada'] == pyme_asociada) & 
-            (df_all_users['rol'] == 'cliente')
-        ]['id_cliente'].astype(str).tolist()
-        
-        if not ids_mis_clientes:
-            st.info("Aún no tienes clientes registrados para calcular el portafolio global.")
-        else:
-            with st.spinner("Consolidando portafolios de todos los clientes..."):
-                # A. Cargar TODAS las transacciones
+    # --- LÓGICA DE CACHÉ ---
+    if 'admin_data_loaded' not in st.session_state:
+        with st.spinner("Consolidando portafolios y descargando precios..."):
+            df_all_users = portfolio_manager.cargar_usuarios()
+            
+            if df_all_users.empty:
+                st.error("Error cargando usuarios.")
+                return
+
+            ids_mis_clientes = df_all_users[
+                (df_all_users['pyme_asociada'] == pyme_asociada) & 
+                (df_all_users['rol'] == 'cliente')
+            ]['id_cliente'].astype(str).tolist()
+            
+            df_trx_pyme = pd.DataFrame()
+            if ids_mis_clientes:
                 df_raw_all, df_precios_db = portfolio_manager.cargar_datos_generales(cliente_id_filtro=None)
-                
-                # B. Filtrar solo las transacciones de MIS clientes
                 if not df_raw_all.empty:
-                    # Normalizamos nombre de columna ID por si acaso
                     col_id_raw = 'ID_CLI' if 'ID_CLI' in df_raw_all.columns else 'id_cli'
-                    
                     if col_id_raw in df_raw_all.columns:
                         df_raw_all[col_id_raw] = df_raw_all[col_id_raw].astype(str).str.strip()
                         df_trx_pyme = df_raw_all[df_raw_all[col_id_raw].isin(ids_mis_clientes)].copy()
-                    else:
-                        st.error(f"No se encontró la columna de ID Cliente ({col_id_raw}) en el archivo de transacciones.")
-                        df_trx_pyme = pd.DataFrame()
-                else:
-                    df_trx_pyme = pd.DataFrame()
-
-            if df_trx_pyme.empty:
-                st.warning("Tus clientes aún no tienen transacciones registradas.")
-            else:
-                # --- PROCESAMIENTO GLOBAL ---
+            
+            if not df_trx_pyme.empty:
                 df_clean_global = portfolio_manager.procesar_transacciones(df_trx_pyme)
                 inventario_global = portfolio_manager.calcular_kardex(df_clean_global)
                 df_final_global = market_data.obtener_precios(inventario_global)
                 
-                # Enriquecer datos globales
                 if 'categoria' in df_clean_global.columns:
                     mapa_cat = df_clean_global[['ticker', 'categoria']].drop_duplicates(subset='ticker').set_index('ticker')['categoria']
                     df_final_global['categoria'] = df_final_global['ticker'].map(mapa_cat).fillna('Otros').str.upper()
@@ -205,167 +187,199 @@ def admin_dashboard():
                 df_final_global['valor_usd'] = df_final_global['precio_market'] * df_final_global['cantidad']
                 df_final_global['costo_promedio'] = df_final_global.apply(lambda x: x['costo_total_usd'] / x['cantidad'] if x['cantidad'] > 0 else 0, axis=1)
                 df_final_global['PnL_Unitaria'] = df_final_global['valor_usd'] - df_final_global['costo_total_usd']
-
-                # --- KPI CARD GLOBAL ---
-                total_aum = df_final_global['valor_usd'].sum()
-                total_inv_base = df_final_global['costo_total_usd'].sum()
-                pnl_global = total_aum - total_inv_base
-                pnl_pct_global = (pnl_global / total_inv_base * 100) if total_inv_base > 0 else 0
                 
-                color_pnl = "#00FFA3" if pnl_global >= 0 else "#FF5252"
-                signo = "+" if pnl_global >= 0 else "-"
-
-                st.markdown(f"""
-                <div class="cyber-card" style="margin-bottom: 20px;">
-                    <div style="display: flex; justify-content: space-between;">
-                        <span class='cyber-detail' style="margin:0;">TOTAL ACTIVOS BAJO GESTIÓN (AUM)</span>
-                        <span>🦅</span>
-                    </div>
-                    <p class='cyber-big'>${total_aum:,.2f}</p>
-                    <p class='cyber-sub' style='color: {color_pnl};'>
-                        {signo}${abs(pnl_global):,.2f} <span style="font-size:0.8em; opacity:0.8;">({signo}{abs(pnl_pct_global):.2f}%)</span>
-                    </p>
-                    <div style="margin-top: 10px; font-size: 0.8rem; color: #888;">
-                        Total invertido por tus clientes: ${total_inv_base:,.2f}
-                    </div>
-                </div>
-                """, unsafe_allow_html=True)
-
-                # --- GRÁFICA HISTÓRICA GLOBAL ---
-                with st.spinner("Generando histórico global..."):
-                    df_history_global = portfolio_manager.preparar_datos_grafico(df_clean_global, df_precios_db)
+                df_history_global = portfolio_manager.preparar_datos_grafico(df_clean_global, df_precios_db)
                 
-                if not df_history_global.empty:
-                    fig_global = go.Figure()
-                    fig_global.add_trace(go.Scatter(x=df_history_global['fecha'], y=df_history_global['valor_total'], 
-                                                  mode='lines', line=dict(color='#00FFA3', width=2), name='AUM Total'))
-                    fig_global.update_layout(template="plotly_dark", height=300, margin=dict(l=0,r=0,t=10,b=10), 
-                                           paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)')
-                    st.plotly_chart(fig_global, use_container_width=True, config={'displayModeBar': False})
+                st.session_state.admin_data = {
+                    'df_clean_global': df_clean_global,
+                    'df_final_global': df_final_global,
+                    'df_history_global': df_history_global,
+                    'df_all_users': df_all_users,
+                    'ids_mis_clientes': ids_mis_clientes
+                }
+                st.session_state.admin_data_loaded = True
+            else:
+                st.session_state.admin_data_loaded = False
+                st.warning("No hay transacciones para procesar.")
+                return
 
-                st.divider()
+    data = st.session_state.admin_data
+    df_clean_global = data['df_clean_global']
+    df_final_global = data['df_final_global']
+    df_history_global = data['df_history_global']
+    df_all_users = data['df_all_users']
 
-                # --- DESGLOSE ESTRATÉGICO (AHORA CON PESTAÑAS) ---
-                st.subheader("📊 Composición del Portafolio Global")
-                
-                # Pestañas para cambiar la vista de la torta
-                tab_g_activos, tab_g_clientes = st.tabs(["Por Activo", "Por Cliente"])
-                
-                # 1. Gráfico Por Activos
-                with tab_g_activos:
-                    fig_pie = px.pie(df_final_global, values='valor_usd', names='ticker', hole=0.5)
-                    fig_pie.update_traces(marker=dict(line=dict(color='#030303', width=2)))
-                    # Ajuste de altura para que se vea grande y bonito
-                    fig_pie.update_layout(margin=dict(t=20, b=20, l=0, r=0), height=400)
-                    st.plotly_chart(fig_pie, use_container_width=True)
-                
-                # 2. Gráfico Por Clientes
-                with tab_g_clientes:
-                    # Calcular valor por cliente
-                    holdings_por_cliente = df_clean_global.groupby(['id_cli', 'ticker'])['cantidad'].sum().reset_index()
-                    precios_ref = df_final_global[['ticker', 'precio_market']].drop_duplicates()
-                    holdings_por_cliente = holdings_por_cliente.merge(precios_ref, on='ticker', how='left')
-                    holdings_por_cliente['valor_usd'] = holdings_por_cliente['cantidad'] * holdings_por_cliente['precio_market']
-                    
-                    total_por_cliente = holdings_por_cliente.groupby('id_cli')['valor_usd'].sum().reset_index()
-                    
-                    nombres_clientes = df_all_users[['id_cliente', 'nombre']].copy()
-                    nombres_clientes['id_cliente'] = nombres_clientes['id_cliente'].astype(str)
-                    
-                    total_por_cliente = total_por_cliente.merge(nombres_clientes, left_on='id_cli', right_on='id_cliente', how='left')
-                    
-                    if not total_por_cliente.empty:
-                        fig_cli = px.pie(total_por_cliente, values='valor_usd', names='nombre', hole=0.5)
-                        fig_cli.update_traces(marker=dict(line=dict(color='#030303', width=2)))
-                        fig_cli.update_layout(margin=dict(t=20, b=20, l=0, r=0), height=400)
-                        st.plotly_chart(fig_cli, use_container_width=True)
-                    else:
-                        st.info("No hay datos suficientes para el desglose por clientes.")
+    # --- INTERFAZ ---
+    tab_global, tab_clientes, tab_crear, tab_carga = st.tabs(["📊 Visión Global", "👥 Mis Clientes", "👤 Crear Nuevo", "📤 Cargar Datos"])
+    
+    # TAB 1: VISIÓN GLOBAL
+    with tab_global:
+        st.markdown("### 🌎 Estado Total de Activos Bajo Gestión")
 
-                # Tabla Resumen (Leaderboard) siempre visible abajo
-                st.markdown("---")
-                st.subheader("🏆 Ranking de Clientes")
-                if 'total_por_cliente' in locals() and not total_por_cliente.empty:
-                    st.dataframe(
-                        total_por_cliente[['nombre', 'valor_usd']].sort_values('valor_usd', ascending=False),
-                        hide_index=True,
-                        use_container_width=True,
-                        column_config={
-                            "nombre": "Cliente",
-                            "valor_usd": st.column_config.NumberColumn("Valor Portafolio", format="$%.2f")
-                        }
-                    )
+        total_aum = df_final_global['valor_usd'].sum()
+        total_inv_base = df_final_global['costo_total_usd'].sum()
+        pnl_global = total_aum - total_inv_base
+        pnl_pct_global = (pnl_global / total_inv_base * 100) if total_inv_base > 0 else 0
+        
+        color_pnl = "#00FFA3" if pnl_global >= 0 else "#FF5252"
+        signo = "+" if pnl_global >= 0 else "-"
 
+        st.markdown(f"""
+        <div class="cyber-card" style="margin-bottom: 20px;">
+            <div style="display: flex; justify-content: space-between;">
+                <span class='cyber-detail' style="margin:0;">TOTAL ACTIVOS BAJO GESTIÓN (AUM)</span>
+                <span>🦅</span>
+            </div>
+            <p class='cyber-big'>${total_aum:,.2f}</p>
+            <p class='cyber-sub' style='color: {color_pnl};'>
+                {signo}${abs(pnl_global):,.2f} <span style="font-size:0.8em; opacity:0.8;">({signo}{abs(pnl_pct_global):.2f}%)</span>
+            </p>
+            <div style="margin-top: 10px; font-size: 0.8rem; color: #888;">
+                Total invertido por tus clientes: ${total_inv_base:,.2f}
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
 
-    # --------------------------------------------------------------------------
-    # TAB 2: DIRECTORIO DE CLIENTES (Gestión Básica)
-    # --------------------------------------------------------------------------
+        if not df_history_global.empty:
+            if 'rango_admin' not in st.session_state: st.session_state.rango_admin = '1M'
+            
+            df_g = df_history_global.copy()
+            max_d = df_g['fecha'].max()
+            dias = {"1W":7, "1M":30, "3M":90, "6M":180, "1Y":365}
+            
+            if st.session_state.rango_admin in dias:
+                df_g = df_g[df_g['fecha'] >= (max_d - pd.Timedelta(days=dias[st.session_state.rango_admin]))]
+
+            fig_global = go.Figure()
+            fig_global.add_trace(go.Scatter(x=df_g['fecha'], y=df_g['valor_total'], mode='lines', line=dict(color='#00FFA3', width=2), name='Valor Total (AUM)'))
+            fig_global.add_trace(go.Scatter(x=df_g['fecha'], y=df_g['costo_inversion'], mode='lines', line=dict(color='rgba(255,255,255,0.3)', width=1, dash='dot'), name='Costo Inversión'))
+            
+            fig_global.update_layout(template="plotly_dark", height=320, margin=dict(l=0,r=0,t=10,b=10), hovermode="x unified", legend=dict(orientation="h", y=1.1, x=0.5, xanchor='center', bgcolor="rgba(0,0,0,0)"), yaxis=dict(gridcolor='#1A1A1A'), xaxis=dict(showgrid=False), paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)')
+            st.plotly_chart(fig_global, use_container_width=True, config={'displayModeBar': False})
+            st.radio("Rango Tiempo", ["1W", "1M", "3M", "6M", "1Y", "TODO"], horizontal=True, label_visibility="collapsed", key="rango_admin")
+
+        st.divider()
+
+        st.subheader("📊 Composición del Portafolio Global")
+        tab_g_activos, tab_g_clientes = st.tabs(["Por Activo (Top 10)", "Por Cliente (Top 10)"])
+        
+        with tab_g_activos:
+            df_top_activos = df_final_global.sort_values('valor_usd', ascending=False)
+            if len(df_top_activos) > 10:
+                top_10 = df_top_activos.head(10)
+                otros_val = df_top_activos.iloc[10:]['valor_usd'].sum()
+                otros_row = pd.DataFrame([{'ticker': 'OTROS', 'valor_usd': otros_val}])
+                df_pie_activos = pd.concat([top_10, otros_row], ignore_index=True)
+            else:
+                df_pie_activos = df_top_activos
+            fig_pie = px.pie(df_pie_activos, values='valor_usd', names='ticker', hole=0.5)
+            fig_pie.update_traces(marker=dict(line=dict(color='#030303', width=2)))
+            fig_pie.update_layout(margin=dict(t=20, b=20, l=0, r=0), height=400)
+            st.plotly_chart(fig_pie, use_container_width=True)
+        
+        with tab_g_clientes:
+            holdings_por_cliente = df_clean_global.groupby(['id_cli', 'ticker'])['cantidad'].sum().reset_index()
+            precios_ref = df_final_global[['ticker', 'precio_market']].drop_duplicates()
+            holdings_por_cliente = holdings_por_cliente.merge(precios_ref, on='ticker', how='left')
+            holdings_por_cliente['valor_usd'] = holdings_por_cliente['cantidad'] * holdings_por_cliente['precio_market']
+            
+            total_por_cliente = holdings_por_cliente.groupby('id_cli')['valor_usd'].sum().reset_index()
+            nombres_clientes = df_all_users[['id_cliente', 'nombre']].copy()
+            nombres_clientes['id_cliente'] = nombres_clientes['id_cliente'].astype(str)
+            total_por_cliente = total_por_cliente.merge(nombres_clientes, left_on='id_cli', right_on='id_cliente', how='left')
+            
+            total_por_cliente = total_por_cliente.sort_values('valor_usd', ascending=False)
+            if len(total_por_cliente) > 10:
+                top_10_cli = total_por_cliente.head(10)
+                otros_val_cli = total_por_cliente.iloc[10:]['valor_usd'].sum()
+                otros_row_cli = pd.DataFrame([{'nombre': 'OTROS CLIENTES', 'valor_usd': otros_val_cli}])
+                df_pie_clientes = pd.concat([top_10_cli, otros_row_cli], ignore_index=True)
+            else:
+                df_pie_clientes = total_por_cliente
+
+            if not df_pie_clientes.empty:
+                fig_cli = px.pie(df_pie_clientes, values='valor_usd', names='nombre', hole=0.5)
+                fig_cli.update_traces(marker=dict(line=dict(color='#030303', width=2)))
+                fig_cli.update_layout(margin=dict(t=20, b=20, l=0, r=0), height=400)
+                st.plotly_chart(fig_cli, use_container_width=True)
+
+# --- RANKING DE CLIENTES (VERSIÓN CYBER TEXT) ---
+        st.markdown("---")
+        st.subheader("🏆 Leaderboard & Rendimiento")
+        
+        costo_por_cliente = df_clean_global.groupby('id_cli')['costo_total_usd'].sum().reset_index()
+        ranking_final = total_por_cliente.merge(costo_por_cliente, on='id_cli', how='left')
+        
+        ranking_final['Ganancia ($)'] = ranking_final['valor_usd'] - ranking_final['costo_total_usd']
+        
+        # Calcular rendimiento evitando división por cero
+        ranking_final['Rendimiento (%)'] = ranking_final.apply(
+            lambda x: (x['Ganancia ($)'] / x['costo_total_usd'] * 100) if x['costo_total_usd'] > 0 else 0, axis=1
+        )
+        ranking_final['Rendimiento (%)'] = ranking_final['Rendimiento (%)'].fillna(0)
+        
+        ranking_final = ranking_final.sort_values('valor_usd', ascending=False)
+        
+        # --- LÓGICA DE ESTILOS "CYBER" ---
+        # Definimos una función para pintar el texto según el valor
+        def estilo_rendimiento(val):
+            color = '#00FFA3' if val >= 0 else '#FF5252' # Verde o Rojo
+            return f'color: {color}; font-weight: bold;'
+        
+        # Creamos una columna visual con Emojis para que sea más intuitivo
+        ranking_final['Trend'] = ranking_final['Rendimiento (%)'].apply(
+            lambda x: "🚀 UP" if x > 0 else ("🔻 DOWN" if x < 0 else "➖ FLAT")
+        )
+
+        # Seleccionamos y Ordenamos columnas
+        ranking_view = ranking_final[['nombre', 'valor_usd', 'costo_total_usd', 'Ganancia ($)', 'Rendimiento (%)']]
+
+        # Renderizamos con Pandas Styler aplicando color AL TEXTO (Infalible)
+        st.dataframe(
+            ranking_view.style
+            .format({
+                "valor_usd": "${:,.2f}",
+                "costo_total_usd": "${:,.2f}",
+                "Ganancia ($)": "${:,.2f}",
+                "Rendimiento (%)": "{:,.2f}%"
+            })
+            .applymap(estilo_rendimiento, subset=['Rendimiento (%)', 'Ganancia ($)']), # Aplica color a estas columnas
+            hide_index=True,
+            use_container_width=True,
+            column_config={
+                "nombre": "Cliente",
+                "valor_usd": st.column_config.NumberColumn("Valor Actual", format="$%.2f"),
+                "costo_total_usd": st.column_config.NumberColumn("Inversión Base", format="$%.2f"),
+                "Ganancia ($)": st.column_config.NumberColumn("P/L ($)"),
+                "Rendimiento (%)": st.column_config.NumberColumn("Rendimiento (%)")
+            }
+        )
+
+    # TAB 2: DIRECTORIO
     with tab_clientes:
         st.markdown("### 📂 Mis Clientes")
-        
-        if not df_all_users.empty and 'pyme_asociada' in df_all_users.columns:
-            mis_clientes = df_all_users[
-                (df_all_users['pyme_asociada'] == pyme_asociada) & 
-                (df_all_users['rol'] == 'cliente')
-            ]
-            
-            if not mis_clientes.empty:
-                st.dataframe(
-                    mis_clientes[['nombre', 'usuario', 'id_cliente']],
-                    hide_index=True,
-                    use_container_width=True,
-                    column_config={
-                        "nombre": "Nombre Inversionista",
-                        "usuario": "Usuario Acceso",
-                        "id_cliente": "ID Enlace Datos"
-                    }
-                )
-                st.caption(f"Total Clientes: {len(mis_clientes)}")
-            else:
-                st.info("Aún no tienes clientes registrados bajo tu empresa.")
-        else:
-            st.error("No se pudo cargar la lista de usuarios.")
+        mis_clientes = df_all_users[(df_all_users['pyme_asociada'] == pyme_asociada) & (df_all_users['rol'] == 'cliente')]
+        if not mis_clientes.empty:
+            st.dataframe(mis_clientes[['nombre', 'usuario', 'id_cliente']], hide_index=True, use_container_width=True)
 
-    # --------------------------------------------------------------------------
     # TAB 3: CREAR NUEVO
-    # --------------------------------------------------------------------------
     with tab_crear:
         st.markdown("### 👤 Registrar Nuevo Inversionista")
-        st.info("Crea una credencial de acceso para que tu cliente pueda ver su portafolio.")
-        
         with st.form("form_crear_usuario"):
-            col_a, col_b = st.columns(2)
-            with col_a:
-                nuevo_nombre = st.text_input("Nombre Completo")
-                nuevo_id = st.text_input("Documento ID (Cédula/NIT)")
-            with col_b:
-                nuevo_user = st.text_input("Usuario")
-                nuevo_pass = st.text_input("Contraseña", type="password")
-            
-            submitted = st.form_submit_button("Crear Cliente", use_container_width=True)
-            
-            if submitted:
-                if nuevo_nombre and nuevo_id and nuevo_user and nuevo_pass:
-                    datos_new = [nuevo_user, nuevo_pass, nuevo_id, nuevo_nombre, "cliente", pyme_asociada]
-                    with st.spinner("Registrando..."):
-                        exito, mensaje = portfolio_manager.crear_nuevo_usuario(datos_new)
-                    if exito:
-                        st.success(f"✅ {mensaje}")
-                        time.sleep(1)
-                        st.rerun()
-                    else:
-                        st.error(f"❌ {mensaje}")
-                else:
-                    st.warning("Completa todos los campos.")
+            c1, c2 = st.columns(2)
+            nm = c1.text_input("Nombre"); uid = c1.text_input("ID")
+            us = c2.text_input("Usuario"); pw = c2.text_input("Pass", type="password")
+            if st.form_submit_button("Crear"):
+                if nm and uid and us and pw:
+                    ok, msg = portfolio_manager.crear_nuevo_usuario([us, pw, uid, nm, "cliente", pyme_asociada])
+                    if ok: st.success(msg); time.sleep(1); st.rerun()
+                    else: st.error(msg)
 
-    # --------------------------------------------------------------------------
-    # TAB 4: CARGA DE DATOS
-    # --------------------------------------------------------------------------
+    # TAB 4: CARGA
     with tab_carga:
         st.markdown("### 📤 Carga Masiva")
-        st.info("Arrastra aquí los archivos de IBKR o Excel de tus clientes.")
-        st.file_uploader("Subir transacciones", disabled=True)
-        
+        st.download_button("📥 Descargar Plantilla", data="ID_CLI,FECHA,TICKER,TIPO,CANTIDAD,PRECIO", file_name="plantilla.csv")
+        st.file_uploader("Subir archivo", disabled=True)
 # ==============================================================================
 #  PANEL DE CLIENTE (TU DASHBOARD ACTUAL)
 # ==============================================================================
@@ -465,12 +479,21 @@ def cliente_dashboard():
     st.subheader("📊 Composición Actual")
 
     if not df_final.empty:
-        tab_activos, tab_tipo = st.tabs(["Por Activo", "Por Categoría"])
+        # 1. Obtenemos datos desagregados para el gráfico de Plataforma
+        # NOTA: Esto requiere que tu portfolio_manager.py tenga el parámetro 'consolidar'
+        try:
+            df_plataformas = portfolio_manager.calcular_kardex(df_clean_filtered, consolidar=False)
+        except TypeError:
+            st.warning("⚠️ Debes actualizar portfolio_manager.py para ver plataformas.")
+            df_plataformas = pd.DataFrame()
+
+        # 2. Creamos 3 Pestañas
+        tab_activos, tab_tipo, tab_plat = st.tabs(["Por Activo", "Por Categoría", "Por Plataforma"])
         
         with tab_activos:
             fig_activos = px.pie(df_final, values='valor_usd', names='ticker', hole=0.5)
             fig_activos.update_traces(marker=dict(line=dict(color='#030303', width=2)))
-            fig_activos.update_layout(margin=dict(t=0, b=0, l=0, r=0))
+            fig_activos.update_layout(margin=dict(t=10, b=10, l=0, r=0))
             st.plotly_chart(fig_activos, use_container_width=True)
             
         with tab_tipo:
@@ -480,20 +503,58 @@ def cliente_dashboard():
                 color='categoria', color_discrete_map=color_map
             )
             fig_tipo.update_traces(textinfo='percent+label', marker=dict(line=dict(color='#030303', width=2)))
-            fig_tipo.update_layout(margin=dict(t=0, b=0, l=0, r=0), showlegend=True)
+            fig_tipo.update_layout(margin=dict(t=10, b=10, l=0, r=0), showlegend=True)
             st.plotly_chart(fig_tipo, use_container_width=True)
+
+        with tab_plat:
+            if not df_plataformas.empty and 'plataforma' in df_plataformas.columns:
+                # Agrupamos por plataforma sumando el costo o valor
+                data_pie_plat = df_plataformas.groupby('plataforma')['costo_total_usd'].sum().reset_index()
+                
+                fig_plat = px.pie(
+                    data_pie_plat, 
+                    values='costo_total_usd', 
+                    names='plataforma', 
+                    hole=0.5,
+                    color_discrete_sequence=px.colors.qualitative.Pastel
+                )
+                fig_plat.update_traces(marker=dict(line=dict(color='#030303', width=2)))
+                fig_plat.update_layout(margin=dict(t=10, b=10, l=0, r=0))
+                st.plotly_chart(fig_plat, use_container_width=True)
+            else:
+                st.info("No hay datos de plataforma disponibles.")
     
     st.divider()
 
     # --- DETALLE ---
     st.subheader("📋 Detalle de Activos")
+    # Definimos la función de color (Verde/Rojo)
+    def estilo_pnl(val):
+        color = '#00FFA3' if val >= 0 else '#FF5252'
+        return f'color: {color}; font-weight: bold;'
+
+    # Aplicamos estilos
     st.dataframe(
-        df_final[['ticker', 'categoria', 'cantidad', 'costo_promedio', 'precio_market', 'valor_usd', 'PnL_Unitaria']],
-        hide_index=True, use_container_width=True,
+        df_final[['ticker', 'categoria', 'cantidad', 'costo_promedio', 'precio_market', 'valor_usd', 'PnL_Unitaria']]
+        .style
+        .format({
+            "cantidad": "{:.4f}",
+            "costo_promedio": "${:,.2f}",
+            "precio_market": "${:,.2f}",
+            "valor_usd": "${:,.2f}",
+            "PnL_Unitaria": "${:,.2f}"
+        })
+        .map(estilo_pnl, subset=['PnL_Unitaria']), # <--- AQUÍ APLICAMOS EL COLOR
+        hide_index=True, 
+        use_container_width=True,
         column_config={
-            "ticker": "Activo", "cantidad": st.column_config.NumberColumn("Cant", format="%.4f"),
-            "valor_usd": st.column_config.NumberColumn("Valor", format="$%.2f"),
-            "PnL_Unitaria": st.column_config.NumberColumn("P/L", format="$%.2f")
+            "ticker": "Activo",
+            "categoria": "Tipo",
+            "cantidad": "Cant",
+            "costo_promedio": "Avg Price",
+            "precio_market": "Precio",
+            "valor_usd": "Valor Total",
+            "PnL_Unitaria": "P/L ($)"
         }
     )
 

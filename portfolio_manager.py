@@ -74,74 +74,129 @@ def cargar_datos_generales(cliente_id_filtro=None):
         
     return df_trx, df_db
 
-# --- LÓGICA DE NEGOCIO (KARDEX ACTUAL) ---
 def procesar_transacciones(df):
-    """Limpia los datos crudos."""
+    """Limpia los datos, convierte fechas y ORDENA CRONOLÓGICAMENTE."""
     if df.empty: return df
     
-    # Normalizamos nombres de columnas
+    # 1. Normalizar columnas a MINÚSCULAS (Esto arregla el KeyError de 'ticker')
     df.columns = [c.strip().lower().replace(' ', '_') for c in df.columns]
     
-    # Limpieza numérica
+    # 2. Convertir Fechas (dayfirst=True para formato DD/MM/YY)
+    if 'fecha' in df.columns:
+        df['fecha'] = pd.to_datetime(df['fecha'], dayfirst=True, errors='coerce')
+    
+    # 3. Limpieza Numérica (Convertir strings con comas a números)
     cols_numericas = ['cantidad', 'costo_total_usd', 'precio_x_unit_usd', 'comision_usd']
     for col in cols_numericas:
         if col in df.columns:
-            # Quitamos comas y convertimos a numero
-            df[col] = pd.to_numeric(df[col].astype(str).str.replace(',', ''), errors='coerce').fillna(0)
+            df[col] = pd.to_numeric(
+                df[col].astype(str).str.replace(',', '', regex=False), 
+                errors='coerce'
+            ).fillna(0)
     
-    if 'ticker' in df.columns:
-        df['ticker'] = df['ticker'].astype(str).str.upper().str.strip()
-    
-    # Fecha (Importante para la gráfica)
+    # 4. ORDENAR POR FECHA (Vital para FIFO)
+    # Ordenamos de más antiguo a más nuevo para que FIFO venda lo viejo primero
     if 'fecha' in df.columns:
-        # Intentamos varios formatos por si acaso (dd/mm/yy o yyyy-mm-dd)
-        df['fecha'] = pd.to_datetime(df['fecha'], dayfirst=True, errors='coerce')
+        df = df.sort_values(by='fecha', ascending=True).reset_index(drop=True)
         
     return df
 
-def calcular_kardex(df):
-    """Calcula el inventario ACTUAL (Snapshot) usando Promedio Ponderado."""
-    portfolio = {}
-    
+def calcular_kardex(df, consolidar=True):
+    """
+    Calcula inventario FIFO.
+    - consolidar=True: Devuelve 1 fila por Ticker (Para la tabla principal).
+    - consolidar=False: Devuelve filas por Ticker y Plataforma (Para el gráfico de torta).
+    """
     if df.empty: return pd.DataFrame()
 
+    if 'fecha' in df.columns:
+        df = df.sort_values(by='fecha', ascending=True)
+
+    cartera_lotes = {} 
+
     for index, row in df.iterrows():
-        ticker = row['ticker']
-        # Validar que tipo_trx exista
         if 'tipo_trx' not in row or pd.isna(row['tipo_trx']): continue
-            
-        tipo = str(row['tipo_trx']).upper().strip()
-        cantidad = abs(row['cantidad'])
-        total_dinero = abs(row['costo_total_usd'])
+        
+        ticker = str(row['ticker']).strip().upper()
+        
+        # Detectar plataforma
+        if 'plataforma' in df.columns and not pd.isna(row['plataforma']):
+            plataforma = str(row['plataforma']).strip().upper()
+        else:
+            plataforma = 'GENERAL'
 
-        if ticker not in portfolio:
-            portfolio[ticker] = {'cantidad': 0.0, 'costo_total_usd': 0.0}
+        llave_inventario = (ticker, plataforma)
+        
+        tipo_raw = str(row['tipo_trx']).strip().upper()
+        es_compra = tipo_raw in ['COMPRA', 'BUY', 'DEPOSIT']
+        es_venta = tipo_raw in ['VENTA', 'SELL', 'LIQUIDACION', 'PERP_LOSS']
+        
+        if not (es_compra or es_venta): continue
 
-        if tipo == 'COMPRA':
-            portfolio[ticker]['cantidad'] += cantidad
-            portfolio[ticker]['costo_total_usd'] += total_dinero
-            
-        elif tipo in ['VENTA', 'LIQUIDACION', 'PERP_LOSS']:
-            # Lógica FIFO/Promedio
-            if portfolio[ticker]['cantidad'] > 0:
-                costo_promedio = portfolio[ticker]['costo_total_usd'] / portfolio[ticker]['cantidad']
-            else:
-                costo_promedio = 0
-            
-            portfolio[ticker]['cantidad'] -= cantidad
-            portfolio[ticker]['costo_total_usd'] -= costo_promedio * cantidad
-            
-            # Limpieza de residuos
-            if portfolio[ticker]['cantidad'] <= 0.000001: 
-                portfolio[ticker]['cantidad'] = 0
-                portfolio[ticker]['costo_total_usd'] = 0
+        try:
+            cantidad = abs(float(row['cantidad']))
+            total_dinero = abs(float(row['costo_total_usd']))
+        except:
+            continue
 
-    data_final = []
-    for ticker, values in portfolio.items():
-        if values['cantidad'] > 0.000001:
-            data_final.append(values | {'ticker': ticker}) 
+        precio_unitario = total_dinero / cantidad if cantidad > 0 else 0
+
+        if llave_inventario not in cartera_lotes:
+            cartera_lotes[llave_inventario] = []
+
+        if es_compra:
+            cartera_lotes[llave_inventario].append({
+                'qty': cantidad,
+                'price': precio_unitario,
+                'total_cost': total_dinero
+            })
             
-    return pd.DataFrame(data_final)
+        elif es_venta:
+            qty_por_vender = cantidad
+            while qty_por_vender > 0 and cartera_lotes[llave_inventario]:
+                lote_mas_viejo = cartera_lotes[llave_inventario][0]
+                if lote_mas_viejo['qty'] > qty_por_vender:
+                    lote_mas_viejo['qty'] -= qty_por_vender
+                    lote_mas_viejo['total_cost'] = lote_mas_viejo['qty'] * lote_mas_viejo['price']
+                    qty_por_vender = 0
+                else:
+                    qty_vendida = lote_mas_viejo['qty']
+                    qty_por_vender -= qty_vendida
+                    cartera_lotes[llave_inventario].pop(0)
+            if not cartera_lotes[llave_inventario]:
+                cartera_lotes[llave_inventario] = []
+
+    # --- FASE DE RESULTADOS ---
+    data_detalle = []
+    for (tick, plat), lotes in cartera_lotes.items():
+        qty_total = sum(l['qty'] for l in lotes)
+        costo_total = sum(l['qty'] * l['price'] for l in lotes)
+        
+        if qty_total > 0.000001:
+            data_detalle.append({
+                'ticker': tick,
+                'plataforma': plat, # Guardamos la plataforma
+                'cantidad': qty_total,
+                'costo_total_usd': costo_total,
+                'precio_promedio': costo_total / qty_total if qty_total > 0 else 0
+            })
+            
+    df_detalle = pd.DataFrame(data_detalle)
+    
+    if df_detalle.empty: return pd.DataFrame()
+
+    # SI NO QUEREMOS CONSOLIDAR (Para Gráficos de Plataforma)
+    if not consolidar:
+        return df_detalle
+
+    # SI QUEREMOS CONSOLIDAR (Para Tabla Principal - Evitar duplicados)
+    df_consolidado = df_detalle.groupby('ticker', as_index=False).agg({
+        'cantidad': 'sum',
+        'costo_total_usd': 'sum'
+    })
+    df_consolidado['precio_promedio'] = df_consolidado['costo_total_usd'] / df_consolidado['cantidad']
+    
+    return df_consolidado
 
 # --- LÓGICA GRÁFICA ---
 def preparar_datos_grafico(df_trx, df_precios_db):
