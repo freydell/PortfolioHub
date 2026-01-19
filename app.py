@@ -5,137 +5,240 @@ import portfolio_manager
 import market_data
 import plotly.express as px
 import plotly.graph_objects as go
-import numpy as np
+import hashlib
+import random
+from datetime import datetime
 
 # --- CONFIGURACIÓN DE PÁGINA ---
-st.set_page_config(page_title="Inversiones", page_icon="🚀", layout="wide")
+st.set_page_config(
+    page_title="PortfolioHub",
+    page_icon="📊",
+    layout="wide",
+    initial_sidebar_state="collapsed"
+)
 
-# --- ESTILOS CSS (Login + Cyber + Gráficos) ---
+# --- CSS PERSONALIZADO ---
 st.markdown("""
 <style>
     @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;600;700&display=swap');
     html, body, [class*="css"] { font-family: 'Space Grotesk', sans-serif; }
-    .stApp { background-color: #030303; background-image: radial-gradient(circle at 50% 0%, #1a1a1a 0%, #030303 60%); }
+    #MainMenu {visibility: hidden;}
+    footer {visibility: hidden;}
     
-    /* Login Box Styles */
-    .login-box {
-        background-color: rgba(20, 20, 20, 0.9);
-        padding: 40px;
-        border-radius: 12px;
-        border: 1px solid #333;
-        box-shadow: 0 0 30px rgba(0, 255, 163, 0.1);
-        text-align: center;
+    /* Estilos Landing */
+    .role-card {
+        background-color: white;
+        padding: 2rem;
+        border-radius: 1rem;
+        border: 2px solid #e5e7eb;
+        height: 100%;
+        transition: all 0.3s;
+        cursor: pointer;
+        color: #1f2937;
     }
-    
-    /* Cyber Card */
+    .role-card:hover {
+        border-color: #3b82f6;
+        box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+        transform: translateY(-2px);
+    }
+    .gradient-text {
+        background: linear-gradient(to right, #3b82f6, #8b5cf6);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        font-weight: bold;
+    }
+
+    /* Estilos Dashboard (Cyberpunk) */
     .cyber-card {
         background-color: rgba(10, 10, 10, 0.8);
-        border: 1px solid #222;
+        border: 1px solid #333;
         border-radius: 12px;
-        padding: 25px;
-        box-shadow: 0 0 20px rgba(0, 255, 163, 0.05);
+        padding: 20px;
+        margin-bottom: 10px;
+        box-shadow: 0 4px 6px rgba(0,0,0,0.3);
     }
-    .cyber-big { font-size: 3.2rem !important; font-weight: 700 !important; color: #FFF !important; margin: 0; }
-    .cyber-sub { font-size: 1.4rem !important; margin-top: -5px; }
-    .cyber-detail { font-size: 0.8rem; color: #666; text-transform: uppercase; margin-top: 15px; }
+    .cyber-detail { font-size: 0.8rem; color: #888; letter-spacing: 1px; text-transform: uppercase; }
+    .cyber-big { font-size: 2.2rem; font-weight: 700; color: #FFF; margin: 5px 0; }
+    .cyber-sub { font-size: 1.1rem; margin-top: -5px; }
+    .admin-header { color: #00FFA3; border-bottom: 1px solid #333; padding-bottom: 10px; margin-bottom: 20px; }
     
-    /* Centrado de filtros */
-    div[role="radiogroup"] { display: flex; justify-content: center !important; background: #0A0A0A; border: 1px solid #222; border-radius: 8px; padding: 4px; margin: 10px auto; width: fit-content; }
-    
-    /* Ajuste Tabs */
-    .stTabs [data-baseweb="tab-list"] { gap: 10px; border-bottom: 1px solid #222; }
-    
-    /* Estilo especial para Panel Admin */
-    .admin-header {
-        color: #00FFA3;
-        border-bottom: 1px solid #333;
-        padding-bottom: 10px;
-        margin-bottom: 20px;
+    @media (prefers-color-scheme: dark) {
+        .role-card { background-color: #1f2937; border-color: #374151; color: white; }
     }
 </style>
 """, unsafe_allow_html=True)
 
-# --- GESTIÓN DE SESIÓN (LOGIN) ---
-if 'authenticated' not in st.session_state:
-    st.session_state.authenticated = False
-if 'user_info' not in st.session_state:
-    st.session_state.user_info = None
+# --- GESTIÓN DE ESTADO ---
+if 'authenticated' not in st.session_state: st.session_state.authenticated = False
+if 'user_info' not in st.session_state: st.session_state.user_info = None
+if 'view_mode' not in st.session_state: st.session_state.view_mode = 'landing'
+if 'onboarding_step' not in st.session_state: st.session_state.onboarding_step = 1
+
+# ==============================================================================
+#  HELPER FUNCTIONS
+# ==============================================================================
+
+def generar_id_unico():
+    return str(int(time.time()))[-8:] + str(random.randint(10,99))
+
+def registrar_usuario_backend(email, password, nombre, tipo, pyme_asoc='General'):
+    new_id = generar_id_unico()
+    rol = 'cliente' if tipo == 'INDIVIDUAL' else 'admin'
+    datos = [email, password, new_id, nombre, rol, pyme_asoc]
+    
+    try:
+        ok, msg = portfolio_manager.crear_nuevo_usuario(datos)
+        if ok:
+            st.session_state.user_info = {
+                'usuario': email, 'password': password, 'id_cliente': new_id,
+                'nombre': nombre, 'rol': rol, 'pyme_asociada': pyme_asoc
+            }
+            st.session_state.authenticated = True
+            return True, msg
+        else:
+            return False, msg
+    except Exception as e:
+        return False, str(e)
 
 def check_login(username, password):
-    """Verifica credenciales contra la hoja de usuarios."""
     df_users = portfolio_manager.cargar_usuarios()
-    if df_users.empty:
-        st.error("Error conectando con base de usuarios.")
-        return False
-    
-    # Buscar usuario
+    if df_users.empty: return False
     user_row = df_users[df_users['usuario'] == username]
-    
     if not user_row.empty:
-        # Validar password (simple string match para MVP)
         stored_pass = str(user_row.iloc[0]['password']).strip()
         if stored_pass == password:
             st.session_state.user_info = user_row.iloc[0].to_dict()
             return True
     return False
 
-def login_screen():
-    col1, col2, col3 = st.columns([1, 1, 1])
+# ==============================================================================
+#  VISTAS: LANDING & ONBOARDING
+# ==============================================================================
+
+def show_landing():
+    col_nav1, col_nav2 = st.columns([6, 1])
+    with col_nav2:
+        if st.button("🔐 Iniciar Sesión", use_container_width=True):
+            st.session_state.view_mode = 'login'
+            st.rerun()
+
+    col1, col2, col3 = st.columns([1, 2, 1])
     with col2:
-        st.markdown("<div style='text-align: center; margin-bottom: 20px;'><h1>🔐 Acceso</h1></div>", unsafe_allow_html=True)
+        st.markdown("<div style='text-align: center; margin-top: 2rem;'>", unsafe_allow_html=True)
+        st.markdown("<div style='display: inline-block; background: #dbeafe; color: #1e40af; padding: 0.5rem 1rem; border-radius: 2rem; font-size: 0.875rem; font-weight: 600; margin-bottom: 1.5rem;'>⚡ Todas tus inversiones en un solo lugar</div>", unsafe_allow_html=True)
+        st.markdown("<h1 style='font-size: 3.5rem; font-weight: bold; line-height: 1.2; margin-bottom: 1rem;'>Tu portafolio completo,<br/><span class='gradient-text'>sin cambiar de app</span></h1>", unsafe_allow_html=True)
+        st.markdown("<p style='font-size: 1.25rem; color: #6b7280; margin-bottom: 2rem;'>Consolida Hapi, Interactive Brokers, E*TRADE y Cripto.<br/>Ve tu rendimiento real (FIFO) en tiempo real.</p>", unsafe_allow_html=True)
+        col_a, col_b, col_c = st.columns(3)
+        with col_a: st.markdown("✅ Gratis para siempre")
+        with col_b: st.markdown("✅ Setup en 2 minutos")
+        with col_c: st.markdown("✅ 100% seguro")
+        st.markdown("</div><br/><br/>", unsafe_allow_html=True)
         
-        with st.form("login_form"):
-            username = st.text_input("Usuario")
+        st.markdown("<h2 style='text-align: center; font-size: 2rem; font-weight: bold; margin-bottom: 2rem;'>¿Cómo quieres usar la plataforma?</h2>", unsafe_allow_html=True)
+        col_left, col_right = st.columns(2, gap="large")
+        
+        with col_left:
+            st.markdown("""
+            <div class='role-card'>
+                <div style='font-size: 3rem; margin-bottom: 1rem;'>📈</div>
+                <h3 style='font-size: 1.5rem; font-weight: bold; margin-bottom: 0.5rem;'>Para Mi Portafolio</h3>
+                <p style='color: #6b7280; margin-bottom: 1.5rem;'>Soy inversionista y quiero ver todas mis inversiones unificadas.</p>
+            </div>
+            """, unsafe_allow_html=True)
+            if st.button("🚀 Crear Cuenta Personal", key="ind_btn", use_container_width=True, type="primary"):
+                st.session_state.view_mode = 'onboarding_ind'
+                st.session_state.onboarding_step = 1
+                st.rerun()
+        
+        with col_right:
+            st.markdown("""
+            <div class='role-card' style='border-color: #8b5cf6;'>
+                <div style='font-size: 3rem; margin-bottom: 1rem;'>👥</div>
+                <h3 style='font-size: 1.5rem; font-weight: bold; margin-bottom: 0.5rem; color: #8b5cf6;'>Para Mis Clientes</h3>
+                <p style='color: #6b7280; margin-bottom: 1.5rem;'>Soy asesor financiero y quiero gestionar múltiples portafolios.</p>
+            </div>
+            """, unsafe_allow_html=True)
+            if st.button("💼 Configurar Panel Asesor", key="pyme_btn", use_container_width=True):
+                st.session_state.view_mode = 'onboarding_pyme'
+                st.rerun()
+
+def login_screen():
+    col1, col2, col3 = st.columns([1,1,1])
+    with col2:
+        st.markdown("<br><br>", unsafe_allow_html=True)
+        st.markdown("## 🔐 Iniciar Sesión")
+        username = st.text_input("Email / Usuario")
+        password = st.text_input("Contraseña", type="password")
+        if st.button("Entrar", type="primary", use_container_width=True):
+            if check_login(username, password):
+                st.session_state.authenticated = True
+                st.success("¡Bienvenido!")
+                time.sleep(0.5)
+                st.rerun()
+            else:
+                st.error("Credenciales incorrectas")
+        if st.button("⬅️ Volver", use_container_width=True):
+            st.session_state.view_mode = 'landing'
+            st.rerun()
+
+def onboarding_individual():
+    progress = st.session_state.onboarding_step / 3
+    st.progress(progress)
+    col1, col2, col3 = st.columns([1, 2, 1])
+    with col2:
+        if st.session_state.onboarding_step == 1:
+            st.markdown("## 👋 ¡Bienvenido!")
+            with st.form("reg_ind_form"):
+                nombre = st.text_input("¿Cómo te llamas?")
+                email = st.text_input("Email")
+                password = st.text_input("Contraseña", type="password")
+                if st.form_submit_button("Continuar ➡️", use_container_width=True, type="primary"):
+                    if nombre and email and password:
+                        ok, msg = registrar_usuario_backend(email, password, nombre, 'INDIVIDUAL')
+                        if ok:
+                            st.session_state.onboarding_step = 2
+                            st.rerun()
+                        else:
+                            st.error(msg)
+        elif st.session_state.onboarding_step == 2:
+            st.markdown("## ⚡ ¿Cómo quieres empezar?")
+            if st.button("Inicio Rápido (Manual)", use_container_width=True):
+                st.session_state.ingestion_method = 'quick'
+                st.session_state.onboarding_step = 3
+                st.rerun()
+            if st.button("Importar Historial (CSV)", use_container_width=True):
+                st.session_state.ingestion_method = 'csv'
+                st.session_state.onboarding_step = 3
+                st.rerun()
+        elif st.session_state.onboarding_step == 3:
+            st.success("¡Cuenta creada!")
+            if st.button("Ir a mi Dashboard →", type="primary", use_container_width=True):
+                st.session_state.view_mode = 'dashboard_active'
+                st.rerun()
+
+def onboarding_pyme():
+    col1, col2, col3 = st.columns([1, 2, 1])
+    with col2:
+        st.markdown("## 👥 Registro de Asesor")
+        with st.form("reg_pyme_form"):
+            empresa = st.text_input("Nombre de tu Firma/Empresa")
+            email = st.text_input("Email Administrativo")
             password = st.text_input("Contraseña", type="password")
-            submit = st.form_submit_button("Ingresar 🚀", use_container_width=True)
-            
-            if submit:
-                if check_login(username, password):
-                    st.session_state.authenticated = True
-                    st.success("¡Bienvenido!")
-                    time.sleep(0.5)
-                    st.rerun()
-                else:
-                    st.error("Usuario o contraseña incorrectos.")
-
-def cargar_datos_cliente():
-    """Carga datos FILTRADOS por el cliente logueado."""
-    client_id = st.session_state.user_info['id_cliente']
-    load_data(client_id)
-
-def load_data(client_id):
-    with st.spinner(f'Cargando portafolio seguro para cliente {client_id}...'):
-        # 1. Cargar Transacciones FILTRADAS
-        df_raw, df_precios_db = portfolio_manager.cargar_datos_generales(cliente_id_filtro=client_id)
-        
-        # 2. Procesar
-        df_clean = portfolio_manager.procesar_transacciones(df_raw)
-        inventario = portfolio_manager.calcular_kardex(df_clean)
-        
-        # 3. Precios
-        df_final = market_data.obtener_precios(inventario)
-        
-        # Categorías
-        if 'categoria' in df_clean.columns:
-            mapa_cat = df_clean[['ticker', 'categoria']].drop_duplicates(subset='ticker').set_index('ticker')['categoria']
-            df_final['categoria'] = df_final['ticker'].map(mapa_cat).fillna('Otros').str.upper()
-        else:
-            df_final['categoria'] = 'SIN CATEGORIA'
-
-        # Cálculos
-        trm = market_data.obtener_trm_actual()
-        df_final['valor_cop'] = df_final['valor_usd'] * trm
-        df_final['costo_promedio'] = df_final.apply(lambda x: x['costo_total_usd'] / x['cantidad'] if x['cantidad'] > 0 else 0, axis=1)
-        df_final['PnL_Unitaria'] = df_final['valor_usd'] - df_final['costo_total_usd']
-
-        st.session_state['datos_cargados'] = True
-        st.session_state['df_clean'] = df_clean
-        st.session_state['df_precios_db'] = df_precios_db
-        st.session_state['df_final_base'] = df_final
-        st.session_state['trm'] = trm
+            if st.form_submit_button("Crear Panel Admin", type="primary", use_container_width=True):
+                if empresa and email and password:
+                    ok, msg = registrar_usuario_backend(email, password, 'Admin', 'PYME', pyme_asoc=empresa)
+                    if ok:
+                        st.success("¡Panel creado!")
+                        time.sleep(1)
+                        st.rerun()
+                    else:
+                        st.error(msg)
+        if st.button("Cancelar"):
+            st.session_state.view_mode = 'landing'
+            st.rerun()
 
 # ==============================================================================
-#  NUEVO: PANEL DE ADMINISTRACIÓN (PYME) CON VISIÓN GLOBAL
+#  PANEL DE ADMINISTRACIÓN (PYME)
 # ==============================================================================
 def admin_dashboard():
     # Obtener datos de la PYME logueada
@@ -153,6 +256,12 @@ def admin_dashboard():
     if 'admin_data_loaded' not in st.session_state:
         with st.spinner("Consolidando portafolios y descargando precios..."):
             df_all_users = portfolio_manager.cargar_usuarios()
+            
+            # Inicializamos variables vacías por defecto
+            df_clean_global = pd.DataFrame()
+            df_final_global = pd.DataFrame()
+            df_history_global = pd.DataFrame()
+            ids_mis_clientes = []
             
             if df_all_users.empty:
                 st.error("Error cargando usuarios.")
@@ -175,39 +284,37 @@ def admin_dashboard():
             if not df_trx_pyme.empty:
                 df_clean_global = portfolio_manager.procesar_transacciones(df_trx_pyme)
                 inventario_global = portfolio_manager.calcular_kardex(df_clean_global)
-                df_final_global = market_data.obtener_precios(inventario_global)
                 
-                if 'categoria' in df_clean_global.columns:
-                    mapa_cat = df_clean_global[['ticker', 'categoria']].drop_duplicates(subset='ticker').set_index('ticker')['categoria']
-                    df_final_global['categoria'] = df_final_global['ticker'].map(mapa_cat).fillna('Otros').str.upper()
-                else:
-                    df_final_global['categoria'] = 'SIN CATEGORIA'
+                if not inventario_global.empty:
+                    df_final_global = market_data.obtener_precios(inventario_global)
+                    
+                    if 'categoria' in df_clean_global.columns:
+                        mapa_cat = df_clean_global[['ticker', 'categoria']].drop_duplicates(subset='ticker').set_index('ticker')['categoria']
+                        df_final_global['categoria'] = df_final_global['ticker'].map(mapa_cat).fillna('Otros').str.upper()
+                    else:
+                        df_final_global['categoria'] = 'SIN CATEGORIA'
 
-                trm_global = market_data.obtener_trm_actual()
-                df_final_global['valor_usd'] = df_final_global['precio_market'] * df_final_global['cantidad']
-                df_final_global['costo_promedio'] = df_final_global.apply(lambda x: x['costo_total_usd'] / x['cantidad'] if x['cantidad'] > 0 else 0, axis=1)
-                df_final_global['PnL_Unitaria'] = df_final_global['valor_usd'] - df_final_global['costo_total_usd']
-                
-                df_history_global = portfolio_manager.preparar_datos_grafico(df_clean_global, df_precios_db)
-                
-                st.session_state.admin_data = {
-                    'df_clean_global': df_clean_global,
-                    'df_final_global': df_final_global,
-                    'df_history_global': df_history_global,
-                    'df_all_users': df_all_users,
-                    'ids_mis_clientes': ids_mis_clientes
-                }
-                st.session_state.admin_data_loaded = True
-            else:
-                st.session_state.admin_data_loaded = False
-                st.warning("No hay transacciones para procesar.")
-                return
+                    df_final_global['valor_usd'] = df_final_global['precio_market'] * df_final_global['cantidad']
+                    df_final_global['costo_promedio'] = df_final_global.apply(lambda x: x['costo_total_usd'] / x['cantidad'] if x['cantidad'] > 0 else 0, axis=1)
+                    df_final_global['PnL_Unitaria'] = df_final_global['valor_usd'] - df_final_global['costo_total_usd']
+                    
+                    df_history_global = portfolio_manager.preparar_datos_grafico(df_clean_global, df_precios_db)
+            
+            st.session_state.admin_data = {
+                'df_clean_global': df_clean_global,
+                'df_final_global': df_final_global,
+                'df_history_global': df_history_global,
+                'df_all_users': df_all_users,
+                'ids_mis_clientes': ids_mis_clientes
+            }
+            st.session_state.admin_data_loaded = True
 
     data = st.session_state.admin_data
     df_clean_global = data['df_clean_global']
     df_final_global = data['df_final_global']
     df_history_global = data['df_history_global']
     df_all_users = data['df_all_users']
+    ids_mis_clientes = data['ids_mis_clientes']
 
     # --- INTERFAZ ---
     tab_global, tab_clientes, tab_crear, tab_carga = st.tabs(["📊 Visión Global", "👥 Mis Clientes", "👤 Crear Nuevo", "📤 Cargar Datos"])
@@ -216,10 +323,15 @@ def admin_dashboard():
     with tab_global:
         st.markdown("### 🌎 Estado Total de Activos Bajo Gestión")
 
-        total_aum = df_final_global['valor_usd'].sum()
-        total_inv_base = df_final_global['costo_total_usd'].sum()
-        pnl_global = total_aum - total_inv_base
-        pnl_pct_global = (pnl_global / total_inv_base * 100) if total_inv_base > 0 else 0
+        if df_final_global.empty:
+            st.info("👋 ¡Bienvenido al panel de administrador!")
+            st.markdown("Aún no hay datos financieros. Comienza registrando un cliente.")
+            total_aum = 0; total_inv_base = 0; pnl_global = 0; pnl_pct_global = 0
+        else:
+            total_aum = df_final_global['valor_usd'].sum()
+            total_inv_base = df_final_global['costo_total_usd'].sum()
+            pnl_global = total_aum - total_inv_base
+            pnl_pct_global = (pnl_global / total_inv_base * 100) if total_inv_base > 0 else 0
         
         color_pnl = "#00FFA3" if pnl_global >= 0 else "#FF5252"
         signo = "+" if pnl_global >= 0 else "-"
@@ -242,18 +354,15 @@ def admin_dashboard():
 
         if not df_history_global.empty:
             if 'rango_admin' not in st.session_state: st.session_state.rango_admin = '1M'
-            
             df_g = df_history_global.copy()
             max_d = df_g['fecha'].max()
             dias = {"1W":7, "1M":30, "3M":90, "6M":180, "1Y":365}
-            
             if st.session_state.rango_admin in dias:
                 df_g = df_g[df_g['fecha'] >= (max_d - pd.Timedelta(days=dias[st.session_state.rango_admin]))]
 
             fig_global = go.Figure()
             fig_global.add_trace(go.Scatter(x=df_g['fecha'], y=df_g['valor_total'], mode='lines', line=dict(color='#00FFA3', width=2), name='Valor Total (AUM)'))
             fig_global.add_trace(go.Scatter(x=df_g['fecha'], y=df_g['costo_inversion'], mode='lines', line=dict(color='rgba(255,255,255,0.3)', width=1, dash='dot'), name='Costo Inversión'))
-            
             fig_global.update_layout(template="plotly_dark", height=320, margin=dict(l=0,r=0,t=10,b=10), hovermode="x unified", legend=dict(orientation="h", y=1.1, x=0.5, xanchor='center', bgcolor="rgba(0,0,0,0)"), yaxis=dict(gridcolor='#1A1A1A'), xaxis=dict(showgrid=False), paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)')
             st.plotly_chart(fig_global, use_container_width=True, config={'displayModeBar': False})
             st.radio("Rango Tiempo", ["1W", "1M", "3M", "6M", "1Y", "TODO"], horizontal=True, label_visibility="collapsed", key="rango_admin")
@@ -264,125 +373,132 @@ def admin_dashboard():
         tab_g_activos, tab_g_clientes = st.tabs(["Por Activo (Top 10)", "Por Cliente (Top 10)"])
         
         with tab_g_activos:
-            df_top_activos = df_final_global.sort_values('valor_usd', ascending=False)
-            if len(df_top_activos) > 10:
-                top_10 = df_top_activos.head(10)
-                otros_val = df_top_activos.iloc[10:]['valor_usd'].sum()
-                otros_row = pd.DataFrame([{'ticker': 'OTROS', 'valor_usd': otros_val}])
-                df_pie_activos = pd.concat([top_10, otros_row], ignore_index=True)
-            else:
-                df_pie_activos = df_top_activos
-            fig_pie = px.pie(df_pie_activos, values='valor_usd', names='ticker', hole=0.5)
-            fig_pie.update_traces(marker=dict(line=dict(color='#030303', width=2)))
-            fig_pie.update_layout(margin=dict(t=20, b=20, l=0, r=0), height=400)
-            st.plotly_chart(fig_pie, use_container_width=True)
+            if not df_final_global.empty:
+                df_top_activos = df_final_global.sort_values('valor_usd', ascending=False)
+                if len(df_top_activos) > 10:
+                    top_10 = df_top_activos.head(10)
+                    otros_val = df_top_activos.iloc[10:]['valor_usd'].sum()
+                    otros_row = pd.DataFrame([{'ticker': 'OTROS', 'valor_usd': otros_val}])
+                    df_pie_activos = pd.concat([top_10, otros_row], ignore_index=True)
+                else:
+                    df_pie_activos = df_top_activos
+                fig_pie = px.pie(df_pie_activos, values='valor_usd', names='ticker', hole=0.5)
+                fig_pie.update_traces(marker=dict(line=dict(color='#030303', width=2)))
+                st.plotly_chart(fig_pie, use_container_width=True)
         
         with tab_g_clientes:
-            holdings_por_cliente = df_clean_global.groupby(['id_cli', 'ticker'])['cantidad'].sum().reset_index()
-            precios_ref = df_final_global[['ticker', 'precio_market']].drop_duplicates()
-            holdings_por_cliente = holdings_por_cliente.merge(precios_ref, on='ticker', how='left')
-            holdings_por_cliente['valor_usd'] = holdings_por_cliente['cantidad'] * holdings_por_cliente['precio_market']
-            
-            total_por_cliente = holdings_por_cliente.groupby('id_cli')['valor_usd'].sum().reset_index()
-            nombres_clientes = df_all_users[['id_cliente', 'nombre']].copy()
-            nombres_clientes['id_cliente'] = nombres_clientes['id_cliente'].astype(str)
-            total_por_cliente = total_por_cliente.merge(nombres_clientes, left_on='id_cli', right_on='id_cliente', how='left')
-            
-            total_por_cliente = total_por_cliente.sort_values('valor_usd', ascending=False)
-            if len(total_por_cliente) > 10:
-                top_10_cli = total_por_cliente.head(10)
-                otros_val_cli = total_por_cliente.iloc[10:]['valor_usd'].sum()
-                otros_row_cli = pd.DataFrame([{'nombre': 'OTROS CLIENTES', 'valor_usd': otros_val_cli}])
-                df_pie_clientes = pd.concat([top_10_cli, otros_row_cli], ignore_index=True)
-            else:
-                df_pie_clientes = total_por_cliente
+            if not df_clean_global.empty and not df_final_global.empty:
+                holdings_por_cliente = df_clean_global.groupby(['id_cli', 'ticker'])['cantidad'].sum().reset_index()
+                precios_ref = df_final_global[['ticker', 'precio_market']].drop_duplicates()
+                holdings_por_cliente = holdings_por_cliente.merge(precios_ref, on='ticker', how='left')
+                holdings_por_cliente['valor_usd'] = holdings_por_cliente['cantidad'] * holdings_por_cliente['precio_market']
+                total_por_cliente = holdings_por_cliente.groupby('id_cli')['valor_usd'].sum().reset_index()
+                nombres_clientes = df_all_users[['id_cliente', 'nombre']].copy()
+                nombres_clientes['id_cliente'] = nombres_clientes['id_cliente'].astype(str)
+                total_por_cliente = total_por_cliente.merge(nombres_clientes, left_on='id_cli', right_on='id_cliente', how='left')
+                total_por_cliente = total_por_cliente.sort_values('valor_usd', ascending=False)
+                if len(total_por_cliente) > 10:
+                    top_10_cli = total_por_cliente.head(10)
+                    otros_val_cli = total_por_cliente.iloc[10:]['valor_usd'].sum()
+                    otros_row_cli = pd.DataFrame([{'nombre': 'OTROS CLIENTES', 'valor_usd': otros_val_cli}])
+                    df_pie_clientes = pd.concat([top_10_cli, otros_row_cli], ignore_index=True)
+                else:
+                    df_pie_clientes = total_por_cliente
+                if not df_pie_clientes.empty:
+                    fig_cli = px.pie(df_pie_clientes, values='valor_usd', names='nombre', hole=0.5)
+                    fig_cli.update_traces(marker=dict(line=dict(color='#030303', width=2)))
+                    st.plotly_chart(fig_cli, use_container_width=True)
 
-            if not df_pie_clientes.empty:
-                fig_cli = px.pie(df_pie_clientes, values='valor_usd', names='nombre', hole=0.5)
-                fig_cli.update_traces(marker=dict(line=dict(color='#030303', width=2)))
-                fig_cli.update_layout(margin=dict(t=20, b=20, l=0, r=0), height=400)
-                st.plotly_chart(fig_cli, use_container_width=True)
-
-# --- RANKING DE CLIENTES (VERSIÓN CYBER TEXT) ---
         st.markdown("---")
         st.subheader("🏆 Leaderboard & Rendimiento")
-        
-        costo_por_cliente = df_clean_global.groupby('id_cli')['costo_total_usd'].sum().reset_index()
-        ranking_final = total_por_cliente.merge(costo_por_cliente, on='id_cli', how='left')
-        
-        ranking_final['Ganancia ($)'] = ranking_final['valor_usd'] - ranking_final['costo_total_usd']
-        
-        # Calcular rendimiento evitando división por cero
-        ranking_final['Rendimiento (%)'] = ranking_final.apply(
-            lambda x: (x['Ganancia ($)'] / x['costo_total_usd'] * 100) if x['costo_total_usd'] > 0 else 0, axis=1
-        )
-        ranking_final['Rendimiento (%)'] = ranking_final['Rendimiento (%)'].fillna(0)
-        
-        ranking_final = ranking_final.sort_values('valor_usd', ascending=False)
-        
-        # --- LÓGICA DE ESTILOS "CYBER" ---
-        # Definimos una función para pintar el texto según el valor
-        def estilo_rendimiento(val):
-            color = '#00FFA3' if val >= 0 else '#FF5252' # Verde o Rojo
-            return f'color: {color}; font-weight: bold;'
-        
-        # Creamos una columna visual con Emojis para que sea más intuitivo
-        ranking_final['Trend'] = ranking_final['Rendimiento (%)'].apply(
-            lambda x: "🚀 UP" if x > 0 else ("🔻 DOWN" if x < 0 else "➖ FLAT")
-        )
+        if not df_clean_global.empty and 'total_por_cliente' in locals() and not total_por_cliente.empty:
+            costo_por_cliente = df_clean_global.groupby('id_cli')['costo_total_usd'].sum().reset_index()
+            ranking_final = total_por_cliente.merge(costo_por_cliente, on='id_cli', how='left')
+            ranking_final['Ganancia ($)'] = ranking_final['valor_usd'] - ranking_final['costo_total_usd']
+            ranking_final['Rendimiento (%)'] = ranking_final.apply(
+                lambda x: (x['Ganancia ($)'] / x['costo_total_usd'] * 100) if x['costo_total_usd'] > 0 else 0, axis=1
+            )
+            ranking_final = ranking_final.sort_values('valor_usd', ascending=False)
+            def estilo_rendimiento(val):
+                color = '#00FFA3' if val >= 0 else '#FF5252' 
+                return f'color: {color}; font-weight: bold;'
+            ranking_view = ranking_final[['nombre', 'valor_usd', 'costo_total_usd', 'Ganancia ($)', 'Rendimiento (%)']]
+            st.dataframe(
+                ranking_view.style.format({
+                    "valor_usd": "${:,.2f}", "costo_total_usd": "${:,.2f}", "Ganancia ($)": "${:,.2f}", "Rendimiento (%)": "{:,.2f}%"
+                }).map(estilo_rendimiento, subset=['Rendimiento (%)', 'Ganancia ($)']), 
+                hide_index=True, use_container_width=True
+            )
+        else:
+            st.info("No hay datos suficientes para generar el ranking.")
 
-        # Seleccionamos y Ordenamos columnas
-        ranking_view = ranking_final[['nombre', 'valor_usd', 'costo_total_usd', 'Ganancia ($)', 'Rendimiento (%)']]
-
-        # Renderizamos con Pandas Styler aplicando color AL TEXTO (Infalible)
-        st.dataframe(
-            ranking_view.style
-            .format({
-                "valor_usd": "${:,.2f}",
-                "costo_total_usd": "${:,.2f}",
-                "Ganancia ($)": "${:,.2f}",
-                "Rendimiento (%)": "{:,.2f}%"
-            })
-            .applymap(estilo_rendimiento, subset=['Rendimiento (%)', 'Ganancia ($)']), # Aplica color a estas columnas
-            hide_index=True,
-            use_container_width=True,
-            column_config={
-                "nombre": "Cliente",
-                "valor_usd": st.column_config.NumberColumn("Valor Actual", format="$%.2f"),
-                "costo_total_usd": st.column_config.NumberColumn("Inversión Base", format="$%.2f"),
-                "Ganancia ($)": st.column_config.NumberColumn("P/L ($)"),
-                "Rendimiento (%)": st.column_config.NumberColumn("Rendimiento (%)")
-            }
-        )
-
-    # TAB 2: DIRECTORIO
     with tab_clientes:
         st.markdown("### 📂 Mis Clientes")
         mis_clientes = df_all_users[(df_all_users['pyme_asociada'] == pyme_asociada) & (df_all_users['rol'] == 'cliente')]
         if not mis_clientes.empty:
             st.dataframe(mis_clientes[['nombre', 'usuario', 'id_cliente']], hide_index=True, use_container_width=True)
 
-    # TAB 3: CREAR NUEVO
     with tab_crear:
         st.markdown("### 👤 Registrar Nuevo Inversionista")
-        with st.form("form_crear_usuario"):
+        with st.form("form_crear_usuario", clear_on_submit=True):
             c1, c2 = st.columns(2)
-            nm = c1.text_input("Nombre"); uid = c1.text_input("ID")
-            us = c2.text_input("Usuario"); pw = c2.text_input("Pass", type="password")
-            if st.form_submit_button("Crear"):
-                if nm and uid and us and pw:
-                    ok, msg = portfolio_manager.crear_nuevo_usuario([us, pw, uid, nm, "cliente", pyme_asociada])
-                    if ok: st.success(msg); time.sleep(1); st.rerun()
-                    else: st.error(msg)
+            nm = c1.text_input("Nombre Cliente")
+            uid = c1.text_input("ID Cliente (Opcional)")
+            us = c2.text_input("Usuario / Email")
+            pw = c2.text_input("Contraseña Temporal", type="password")
+            if st.form_submit_button("Crear Cliente", type="primary"):
+                if nm and us and pw:
+                    final_uid = uid if uid else generar_id_unico()
+                    ok, msg = portfolio_manager.crear_nuevo_usuario([us, pw, final_uid, nm, "cliente", pyme_asociada])
+                    if ok:
+                        st.success(f"✅ ¡Cliente {nm} creado exitosamente!")
+                        st.balloons()
+                        if 'admin_data_loaded' in st.session_state: del st.session_state['admin_data_loaded']
+                        time.sleep(2)
+                        st.rerun()
+                    else: st.error(f"❌ Error: {msg}")
+                else: st.warning("Completa todos los campos obligatorios.")
 
-    # TAB 4: CARGA
     with tab_carga:
         st.markdown("### 📤 Carga Masiva")
         st.download_button("📥 Descargar Plantilla", data="ID_CLI,FECHA,TICKER,TIPO,CANTIDAD,PRECIO", file_name="plantilla.csv")
         st.file_uploader("Subir archivo", disabled=True)
+
 # ==============================================================================
-#  PANEL DE CLIENTE (TU DASHBOARD ACTUAL)
+#  FUNCIONES CLIENTE (DASHBOARD ORIGINAL RESTAURADO)
 # ==============================================================================
+def cargar_datos_cliente():
+    client_id = st.session_state.user_info['id_cliente']
+    with st.spinner(f'Sincronizando...'):
+        df_raw, df_precios_db = portfolio_manager.cargar_datos_generales(cliente_id_filtro=client_id)
+        # Procesamos datos
+        df_clean = portfolio_manager.procesar_transacciones(df_raw) if not df_raw.empty else pd.DataFrame()
+        inventario = portfolio_manager.calcular_kardex(df_clean) if not df_clean.empty else pd.DataFrame()
+        
+        # Valorizamos
+        if not inventario.empty:
+            df_final = market_data.obtener_precios(inventario)
+            if 'categoria' in df_clean.columns:
+                mapa_cat = df_clean[['ticker', 'categoria']].drop_duplicates(subset='ticker').set_index('ticker')['categoria']
+                df_final['categoria'] = df_final['ticker'].map(mapa_cat).fillna('Otros').str.upper()
+            else:
+                df_final['categoria'] = 'SIN CATEGORIA'
+            
+            trm = market_data.obtener_trm_actual()
+            df_final['valor_cop'] = df_final['valor_usd'] * trm
+            df_final['costo_promedio'] = df_final.apply(lambda x: x['costo_total_usd'] / x['cantidad'] if x['cantidad'] > 0 else 0, axis=1)
+            df_final['PnL_Unitaria'] = df_final['valor_usd'] - df_final['costo_total_usd']
+        else:
+            df_final = pd.DataFrame()
+            trm = 4000
+
+        # Guardamos en sesión
+        st.session_state['datos_cargados'] = True
+        st.session_state['df_clean'] = df_clean
+        st.session_state['df_precios_db'] = df_precios_db
+        st.session_state['df_final_base'] = df_final
+        st.session_state['trm'] = trm
+
 def cliente_dashboard():
     # --- LOGICA ORIGINAL DE TU DASHBOARD ---
     
@@ -391,10 +507,10 @@ def cliente_dashboard():
         cargar_datos_cliente()
 
     # Recuperar datos de sesión
-    df_clean = st.session_state['df_clean']
-    df_precios_db = st.session_state['df_precios_db']
-    df_final_base = st.session_state['df_final_base']
-    trm = st.session_state['trm']
+    df_clean = st.session_state.get('df_clean', pd.DataFrame())
+    df_precios_db = st.session_state.get('df_precios_db', pd.DataFrame())
+    df_final_base = st.session_state.get('df_final_base', pd.DataFrame())
+    trm = st.session_state.get('trm', 4000)
     nombre_cliente = st.session_state.user_info.get('nombre', 'Inversionista')
 
     # --- SIDEBAR (FILTROS) ---
@@ -402,11 +518,15 @@ def cliente_dashboard():
     
     # Filtros
     categorias = sorted(df_final_base['categoria'].unique().tolist()) if not df_final_base.empty else []
-    sel_cat = st.sidebar.pills("Categoría", categorias, selection_mode="multi", default=categorias)
+    sel_cat = st.sidebar.multiselect("Categoría", categorias, default=categorias) # Changed back to multiselect as 'pills' might not be in older streamlit versions
     if not sel_cat: sel_cat = categorias
     
-    df_tickers = df_final_base[df_final_base['categoria'].isin(sel_cat)] if not df_final_base.empty else pd.DataFrame()
-    tickers = sorted(df_tickers['ticker'].unique().tolist()) if not df_tickers.empty else []
+    if not df_final_base.empty:
+        df_tickers = df_final_base[df_final_base['categoria'].isin(sel_cat)]
+        tickers = sorted(df_tickers['ticker'].unique().tolist())
+    else:
+        df_tickers = pd.DataFrame()
+        tickers = []
     
     ver_todos = st.sidebar.checkbox("Ver todos los activos", value=True)
     if ver_todos: sel_tick = tickers
@@ -480,7 +600,6 @@ def cliente_dashboard():
 
     if not df_final.empty:
         # 1. Obtenemos datos desagregados para el gráfico de Plataforma
-        # NOTA: Esto requiere que tu portfolio_manager.py tenga el parámetro 'consolidar'
         try:
             df_plataformas = portfolio_manager.calcular_kardex(df_clean_filtered, consolidar=False)
         except TypeError:
@@ -508,7 +627,6 @@ def cliente_dashboard():
 
         with tab_plat:
             if not df_plataformas.empty and 'plataforma' in df_plataformas.columns:
-                # Agrupamos por plataforma sumando el costo o valor
                 data_pie_plat = df_plataformas.groupby('plataforma')['costo_total_usd'].sum().reset_index()
                 
                 fig_plat = px.pie(
@@ -558,28 +676,29 @@ def cliente_dashboard():
         }
     )
 
-
 # ==============================================================================
-#  FLUJO PRINCIPAL (CONTROLADOR DE TRÁFICO)
+#  MAIN ROUTER
 # ==============================================================================
-if not st.session_state.authenticated:
-    login_screen()
-else:
-    # 1. Barra Lateral Común (Usuario + Logout)
-    with st.sidebar:
-        # Mostramos nombre y botón de salida siempre arriba
-        st.write(f"👤 **{st.session_state.user_info.get('nombre', 'Usuario')}**")
-        if st.button("Cerrar Sesión"):
-            st.session_state.clear()
-            st.rerun()
-        st.divider()
-
-    # 2. Router de Vistas según ROL
-    # Si la columna 'rol' no existe o está vacía, asumimos 'cliente' por defecto
-    rol_usuario = st.session_state.user_info.get('rol', 'cliente')
-    
-    if rol_usuario == 'admin':
-        admin_dashboard()
+def main():
+    if not st.session_state.authenticated:
+        mode = st.session_state.view_mode
+        if mode == 'landing': show_landing()
+        elif mode == 'login': login_screen()
+        elif mode == 'onboarding_ind': onboarding_individual()
+        elif mode == 'onboarding_pyme': onboarding_pyme()
     else:
-        # Solo cargamos la interfaz de cliente si NO es admin
-        cliente_dashboard()
+        with st.sidebar:
+            st.write(f"👤 **{st.session_state.user_info.get('nombre', 'Usuario')}**")
+            if st.button("Cerrar Sesión"):
+                st.session_state.clear()
+                st.rerun()
+            st.divider()
+        
+        rol = st.session_state.user_info.get('rol', 'cliente')
+        if rol == 'admin' or rol == 'PYME':
+            admin_dashboard()
+        else:
+            cliente_dashboard()
+
+if __name__ == "__main__":
+    main()
