@@ -2,10 +2,13 @@ import pandas as pd
 import requests
 import streamlit as st
 from pycoingecko import CoinGeckoAPI
+import logging
+
+logger = logging.getLogger(__name__)
 
 cg = CoinGeckoAPI()
 
-# Mapeo Cripto (Esto sigue igual, funciona perfecto)
+# Mapeo Cripto
 MAPEO_COINGECKO = {
     'NOS-USD': 'nosana',
     'SHDW-USD': 'genesysgo-shadow', 
@@ -25,31 +28,47 @@ def obtener_api_key():
         return "TU_LLAVE_PEGADA_AQUI_SOLO_COMO_ULTIMO_RECURSO"
 
 def obtener_trm_actual():
-    # TRM Fija por seguridad o podrías usar una API de Forex.
-    # Finnhub también da forex pero usa símbolos distintos (ej: OANDA:USD_COP)
-    # Por estabilidad, dejemos un valor fijo o usa Yahoo solo para esto (menos riesgo de bloqueo al ser 1 sola llamada)
-    return 4180.0 
-
-def obtener_precio_finnhub(ticker, api_key):
-    """Consulta oficial a Finnhub"""
+    """Consulta TRM oficial del Banco de la República de Colombia"""
     try:
-        # Finnhub espera tickers limpios: TSLA, AAPL.
-        # Si tienes tickers raros, podría fallar, pero para stocks USA es perfecto.
-        url = f"https://finnhub.io/api/v1/quote?symbol={ticker}&token={api_key}"
-        response = requests.get(url)
+        url = "https://www.datos.gov.co/resource/32sa-8pi3.json"
+        params = {
+            "$limit": 1,
+            "$order": "vigenciadesde DESC"
+        }
+        response = requests.get(url, params=params, timeout=5)
         data = response.json()
         
-        # 'c' es el precio actual (Current price)
+        if data and len(data) > 0:
+            trm = float(data[0]['valor'])
+            logger.info(f"✅ TRM actualizada: ${trm:,.2f}")
+            return trm
+        else:
+            raise ValueError("API no retornó datos")
+            
+    except Exception as e:
+        logger.warning(f"⚠️ Error obteniendo TRM: {e}. Usando fallback.")
+        return 4100.0  # Fallback razonable
+
+def obtener_precio_finnhub(ticker, api_key):
+    """Consulta oficial a Finnhub con logging"""
+    try:
+        url = f"https://finnhub.io/api/v1/quote?symbol={ticker}&token={api_key}"
+        response = requests.get(url, timeout=5)
+        data = response.json()
+        
         if 'c' in data and data['c'] > 0:
+            logger.info(f"Precio Finnhub obtenido: {ticker} = ${data['c']}")
             return float(data['c'])
         else:
+            logger.warning(f"Finnhub sin datos para {ticker}: {data}")
             return 0.0
     except Exception as e:
-        print(f"❌ Error Finnhub ({ticker}): {e}")
+        logger.error(f"Error Finnhub ({ticker}): {str(e)}")
+        st.toast(f"⚠️ No se pudo obtener precio de {ticker}", icon="⚠️")
         return 0.0
 
 def obtener_precios(df_inventario):
-    print("📡 Consultando precios (Finnhub + CoinGecko)...")
+    logger.info(f"Consultando precios para {len(df_inventario)} activos...")
     precios = {}
     api_key = obtener_api_key()
     
@@ -61,25 +80,18 @@ def obtener_precios(df_inventario):
     
     # 1. ACCIONES (Vía Finnhub)
     if tickers_acciones:
-        print(f"   🏢 Finnhub procesando: {tickers_acciones}")
+        logger.info(f"Procesando acciones: {tickers_acciones}")
         for t in tickers_acciones:
-            # Quitamos espacios por si acaso
             clean_ticker = t.strip().upper()
-            
-            # Caso especial: Si usaste STKE en Yahoo, verifica si en Finnhub es igual.
-            # Normalmente es igual.
-            
             price = obtener_precio_finnhub(clean_ticker, api_key)
             if price > 0:
                 precios[t] = price
-                print(f"      ✅ {t}: ${price}")
             else:
-                print(f"      ⚠️ {t}: No data en Finnhub")
+                logger.warning(f"No se obtuvo precio para {t}")
                 precios[t] = 0.0
 
     # 2. CRIPTOS (Vía CoinGecko)
     if tickers_cripto:
-        # ... (Tu lógica de CoinGecko que ya funcionaba bien) ...
         try:
             ids_cg = [MAPEO_COINGECKO[t] for t in tickers_cripto]
             data_cg = cg.get_price(ids=ids_cg, vs_currencies='usd')
@@ -87,8 +99,9 @@ def obtener_precios(df_inventario):
                 cg_id = MAPEO_COINGECKO[t]
                 if cg_id in data_cg:
                     precios[t] = data_cg[cg_id]['usd']
-        except:
-            pass
+                    logger.info(f"Precio CoinGecko: {t} = ${precios[t]}")
+        except Exception as e:
+            logger.error(f"Error CoinGecko: {str(e)}")
 
     # Mapeo final
     df_inventario['precio_market'] = df_inventario['ticker'].map(precios).fillna(0.0)

@@ -3,12 +3,68 @@ import gspread
 from google.oauth2.service_account import Credentials
 import streamlit as st
 from datetime import datetime
+import time
+import random
+import hashlib
+import logging
+import os
+
+# --- CONFIGURACIÓN DE LOGGING ---
+log_dir = 'logs'
+if not os.path.exists(log_dir):
+    os.makedirs(log_dir)
+
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.FileHandler(f'{log_dir}/portfolio_{datetime.now().strftime("%Y%m%d")}.log'),
+        logging.StreamHandler()
+    ]
+)
+logger = logging.getLogger(__name__)
 
 # --- CONFIGURACIÓN ---
 SHEET_ID = "1Ho60bpw8w7L4XFkFmYtDX89LNDEgdNiiU9EQSZDOoxI"
-SHEET_TRX = "Hoja 5"
+SHEET_TRX = "Hoja 5" 
 SHEET_DB = "db_precios"
-SHEET_USERS = "Usuarios" # <--- NUEVA HOJA
+SHEET_USERS = "Usuarios"
+
+# --- SEGURIDAD: HASH DE PASSWORDS ---
+def hash_password(password):
+    """Hashea password con SHA-256 + salt para seguridad"""
+    salt = "portfoliohub_secret_2024_v1"  # En producción: usar variable de entorno
+    return hashlib.sha256((password + salt).encode()).hexdigest()
+
+def verify_password(password, hashed_password):
+    """Verifica si un password coincide con su hash"""
+    return hash_password(password) == hashed_password
+
+def sanitize_input(value):
+    """
+    Evita inyección de fórmulas en Google Sheets
+    EXCEPCIÓN: No sanitizar fechas en formato DD/MM/YYYY
+    """
+    if value is None:
+        return ""
+
+    str_value = str(value).strip()
+
+    # NO sanitizar fechas válidas - verificar si es fecha (dígitos y barras con formato XX/XX/XXXX)
+    if str_value.count('/') == 2:
+        parts = str_value.split('/')
+        if len(parts) == 3 and all(p.isdigit() for p in parts):
+            return str_value
+
+    # Si empieza con caracteres de fórmula, agregar comilla simple
+    if str_value.startswith(('=', '+', '@', '\t', '\r')):
+        return "'" + str_value
+
+    # EXCEPCIÓN: Permitir números negativos (no agregar comilla a "-123")
+    if str_value.startswith('-') and len(str_value) > 1 and str_value[1:].replace('.', '', 1).isdigit():
+        return str_value
+
+    return str_value
 
 # --- CONEXIÓN ---
 def conectar_google():
@@ -19,73 +75,121 @@ def conectar_google():
         else:
             creds = Credentials.from_service_account_file("credentials.json", scopes=scope)
     except:
-        # Fallback para desarrollo local
         creds = Credentials.from_service_account_file("credentials.json", scopes=scope)
     return gspread.authorize(creds)
 
 def cargar_usuarios():
-    """Carga la base de datos de usuarios para el Login."""
     client = conectar_google()
     try:
         sheet = client.open_by_key(SHEET_ID).worksheet(SHEET_USERS)
         data = sheet.get_all_values()
-        # Asumimos que la fila 1 son headers: usuario, password, id_cliente, nombre
+        logger.info(f"Usuarios cargados: {len(data)-1} registros")
         return pd.DataFrame(data[1:], columns=[h.strip().lower() for h in data[0]])
     except Exception as e:
-        st.error(f"Error cargando usuarios: {e}")
+        logger.error(f"Error cargando usuarios: {str(e)}", exc_info=True)
+        st.error(f"❌ No se pudieron cargar los usuarios. Contacta al administrador.")
         return pd.DataFrame()
 
 def cargar_datos_generales(cliente_id_filtro=None):
-    """
-    Carga Transacciones y Precios.
-    Si se pasa 'cliente_id_filtro', filtra las transacciones para ese cliente.
-    """
     client = conectar_google()
     
-    # 1. Transacciones
+    # ========== CARGAR TRANSACCIONES ==========
     try:
         sheet_trx = client.open_by_key(SHEET_ID).worksheet(SHEET_TRX)
         data_trx = sheet_trx.get_all_values()
         df_trx = pd.DataFrame(data_trx[1:], columns=[h.strip() for h in data_trx[0]])
         
-        # --- FILTRADO DE SEGURIDAD ---
+        # ===== 1. NORMALIZAR COLUMNAS PRIMERO (CRÍTICO) =====
+        df_trx.columns = [c.strip().lower().replace(' ', '_') for c in df_trx.columns]
+        
+        logger.info(f"📊 Datos RAW cargados: {len(df_trx)} filas")
+        logger.info(f"Columnas después de normalizar: {df_trx.columns.tolist()}")
+        
+        # ===== 2. RENOMBRAR ALIAS CONOCIDOS =====
+        if 'id_cli' in df_trx.columns and 'id_cliente' not in df_trx.columns:
+            df_trx.rename(columns={'id_cli': 'id_cliente'}, inplace=True)
+            logger.info("✅ Renombrado: id_cli → id_cliente")
+        
+        # ===== 3. VERIFICAR QUE EXISTA LA COLUMNA =====
+        if 'id_cliente' not in df_trx.columns:
+            logger.error("🚨 ERROR CRÍTICO: No existe columna 'id_cliente' después de normalizar")
+            logger.error(f"Columnas disponibles: {df_trx.columns.tolist()}")
+            return pd.DataFrame(), pd.DataFrame()
+        
+        # ===== 4. FILTRAR SI SE SOLICITA =====
         if cliente_id_filtro:
-            # Aseguramos que ambos sean strings para comparar
-            df_trx['ID_CLI'] = df_trx['ID_CLI'].astype(str).str.strip()
+            # Normalizar IDs
+            df_trx['id_cliente'] = df_trx['id_cliente'].astype(str).str.strip()
             cliente_id_str = str(cliente_id_filtro).strip()
             
-            # Filtramos: Solo dejamos pasar las filas de este cliente
-            df_trx = df_trx[df_trx['ID_CLI'] == cliente_id_str]
+            # Ver qué IDs existen ANTES de filtrar
+            ids_unicos_antes = df_trx['id_cliente'].unique()
+            logger.info(f"🔍 IDs únicos ANTES de filtrar: {ids_unicos_antes}")
+            logger.info(f"🎯 Filtrando por: '{cliente_id_str}'")
+            
+            # APLICAR FILTRO
+            df_trx = df_trx[df_trx['id_cliente'] == cliente_id_str].copy()
+            
+            # VERIFICAR RESULTADO
+            if df_trx.empty:
+                logger.warning(f"⚠️ No hay transacciones para cliente {cliente_id_str}")
+            else:
+                ids_unicos_despues = df_trx['id_cliente'].unique()
+                logger.info(f"✅ IDs únicos DESPUÉS de filtrar: {ids_unicos_despues}")
+                
+                # VALIDACIÓN CRÍTICA: Solo debe haber UN ID
+                if len(ids_unicos_despues) > 1:
+                    logger.error(f"🚨 ERROR: Se encontraron múltiples IDs después de filtrar: {ids_unicos_despues}")
+                    logger.error("Esto indica un problema grave en el filtro")
+                elif str(ids_unicos_despues[0]) != cliente_id_str:
+                    logger.error(f"🚨 ERROR: Se esperaba {cliente_id_str} pero se obtuvo {ids_unicos_despues[0]}")
+                    # Forzar re-filtrado
+                    df_trx = df_trx[df_trx['id_cliente'] == cliente_id_str].copy()
+        
+        logger.info(f"📊 Transacciones cargadas: {len(df_trx)} filas (filtro: {cliente_id_filtro})")
             
     except Exception as e:
-        st.error(f"Error cargando transacciones: {e}")
+        logger.error(f"Error cargando transacciones: {str(e)}", exc_info=True)
+        st.error(f"❌ Error cargando transacciones")
         df_trx = pd.DataFrame()
     
-    # 2. DB Precios (Esta es compartida para todos, no se filtra)
+    # ========== CARGAR PRECIOS HISTÓRICOS ==========
     try:
         sheet_db = client.open_by_key(SHEET_ID).worksheet(SHEET_DB)
         data_db = sheet_db.get_all_values()
         if len(data_db) > 1:
             df_db = pd.DataFrame(data_db[1:], columns=['fecha', 'ticker', 'precio_cierre'])
+            logger.info(f"Precios históricos cargados: {len(df_db)} registros")
         else:
             df_db = pd.DataFrame(columns=['fecha', 'ticker', 'precio_cierre'])
-    except:
+    except Exception as e:
+        logger.warning(f"Error cargando precios históricos: {str(e)}")
         df_db = pd.DataFrame(columns=['fecha', 'ticker', 'precio_cierre'])
         
     return df_trx, df_db
 
 def procesar_transacciones(df):
-    """Limpia los datos, convierte fechas y ORDENA CRONOLÓGICAMENTE."""
     if df.empty: return df
     
-    # 1. Normalizar columnas a MINÚSCULAS (Esto arregla el KeyError de 'ticker')
+    # 1. NORMALIZAR NOMBRES DE COLUMNAS PRIMERO
     df.columns = [c.strip().lower().replace(' ', '_') for c in df.columns]
     
-    # 2. Convertir Fechas (dayfirst=True para formato DD/MM/YY)
+    # 2. RENOMBRAR ALIAS CONOCIDOS A NOMBRES ESTÁNDAR
+    COLUMN_ALIASES = {
+        'id_cli': 'id_cliente',
+        'trx_tipo': 'tipo_trx',
+        'price': 'precio_x_unit_usd',
+        'tipo': 'tipo_trx',
+        'qty': 'cantidad',
+        'amount': 'cantidad'
+    }
+    df.rename(columns=COLUMN_ALIASES, inplace=True)
+    
+    # 3. PROCESAR FECHAS
     if 'fecha' in df.columns:
         df['fecha'] = pd.to_datetime(df['fecha'], dayfirst=True, errors='coerce')
     
-    # 3. Limpieza Numérica (Convertir strings con comas a números)
+    # 4. NORMALIZAR COLUMNAS NUMÉRICAS
     cols_numericas = ['cantidad', 'costo_total_usd', 'precio_x_unit_usd', 'comision_usd']
     for col in cols_numericas:
         if col in df.columns:
@@ -94,63 +198,53 @@ def procesar_transacciones(df):
                 errors='coerce'
             ).fillna(0)
     
-    # 4. ORDENAR POR FECHA (Vital para FIFO)
-    # Ordenamos de más antiguo a más nuevo para que FIFO venda lo viejo primero
+    # 5. ORDENAR POR FECHA
     if 'fecha' in df.columns:
         df = df.sort_values(by='fecha', ascending=True).reset_index(drop=True)
-        
+    
+    logger.info(f"Transacciones procesadas: {len(df)} filas con columnas: {df.columns.tolist()}")
+    
     return df
 
 def calcular_kardex(df, consolidar=True):
-    """
-    Calcula inventario FIFO.
-    - consolidar=True: Devuelve 1 fila por Ticker (Para la tabla principal).
-    - consolidar=False: Devuelve filas por Ticker y Plataforma (Para el gráfico de torta).
-    """
     if df.empty: return pd.DataFrame()
-
-    if 'fecha' in df.columns:
+    if 'fecha' in df.columns: 
         df = df.sort_values(by='fecha', ascending=True)
 
-    cartera_lotes = {} 
+    cartera_lotes = {}
 
     for index, row in df.iterrows():
-        if 'tipo_trx' not in row or pd.isna(row['tipo_trx']): continue
-        
+        if 'tipo_trx' not in row or pd.isna(row['tipo_trx']): 
+            continue
+            
         ticker = str(row['ticker']).strip().upper()
-        
-        # Detectar plataforma
-        if 'plataforma' in df.columns and not pd.isna(row['plataforma']):
-            plataforma = str(row['plataforma']).strip().upper()
-        else:
-            plataforma = 'GENERAL'
-
+        plataforma = str(row['plataforma']).strip().upper() if 'plataforma' in df.columns and not pd.isna(row['plataforma']) else 'GENERAL'
         llave_inventario = (ticker, plataforma)
         
         tipo_raw = str(row['tipo_trx']).strip().upper()
         es_compra = tipo_raw in ['COMPRA', 'BUY', 'DEPOSIT']
-        es_venta = tipo_raw in ['VENTA', 'SELL', 'LIQUIDACION', 'PERP_LOSS']
+        es_venta = tipo_raw in ['VENTA', 'SELL', 'LIQUIDACION']
         
-        if not (es_compra or es_venta): continue
+        if not (es_compra or es_venta): 
+            continue
 
         try:
             cantidad = abs(float(row['cantidad']))
             total_dinero = abs(float(row['costo_total_usd']))
-        except:
+        except: 
             continue
 
         precio_unitario = total_dinero / cantidad if cantidad > 0 else 0
 
-        if llave_inventario not in cartera_lotes:
+        if llave_inventario not in cartera_lotes: 
             cartera_lotes[llave_inventario] = []
 
         if es_compra:
             cartera_lotes[llave_inventario].append({
-                'qty': cantidad,
-                'price': precio_unitario,
+                'qty': cantidad, 
+                'price': precio_unitario, 
                 'total_cost': total_dinero
             })
-            
         elif es_venta:
             qty_por_vender = cantidad
             while qty_por_vender > 0 and cartera_lotes[llave_inventario]:
@@ -163,113 +257,292 @@ def calcular_kardex(df, consolidar=True):
                     qty_vendida = lote_mas_viejo['qty']
                     qty_por_vender -= qty_vendida
                     cartera_lotes[llave_inventario].pop(0)
-            if not cartera_lotes[llave_inventario]:
+            if not cartera_lotes[llave_inventario]: 
                 cartera_lotes[llave_inventario] = []
 
-    # --- FASE DE RESULTADOS ---
     data_detalle = []
     for (tick, plat), lotes in cartera_lotes.items():
         qty_total = sum(l['qty'] for l in lotes)
         costo_total = sum(l['qty'] * l['price'] for l in lotes)
-        
         if qty_total > 0.000001:
             data_detalle.append({
                 'ticker': tick,
-                'plataforma': plat, # Guardamos la plataforma
+                'plataforma': plat,
                 'cantidad': qty_total,
                 'costo_total_usd': costo_total,
                 'precio_promedio': costo_total / qty_total if qty_total > 0 else 0
             })
             
     df_detalle = pd.DataFrame(data_detalle)
-    
     if df_detalle.empty: return pd.DataFrame()
 
-    # SI NO QUEREMOS CONSOLIDAR (Para Gráficos de Plataforma)
-    if not consolidar:
-        return df_detalle
+    if not consolidar: return df_detalle
 
-    # SI QUEREMOS CONSOLIDAR (Para Tabla Principal - Evitar duplicados)
     df_consolidado = df_detalle.groupby('ticker', as_index=False).agg({
-        'cantidad': 'sum',
+        'cantidad': 'sum', 
         'costo_total_usd': 'sum'
     })
     df_consolidado['precio_promedio'] = df_consolidado['costo_total_usd'] / df_consolidado['cantidad']
     
     return df_consolidado
 
-# --- LÓGICA GRÁFICA ---
 def preparar_datos_grafico(df_trx, df_precios_db):
-    """Cruza historial con precios."""
-    if df_trx.empty or df_precios_db.empty:
-        return pd.DataFrame()
-
-    df = df_trx.copy()
-    df = df.dropna(subset=['fecha'])
-    
-    # Normalización Fechas
+    if df_trx.empty or df_precios_db.empty: return pd.DataFrame()
+    df = df_trx.copy().dropna(subset=['fecha'])
     df['fecha'] = pd.to_datetime(df['fecha']).dt.normalize().dt.tz_localize(None)
-    
-    # Flujos
     df['flujo_qty'] = df.apply(lambda x: x['cantidad'] if str(x['tipo_trx']).upper() == 'COMPRA' else -x['cantidad'], axis=1)
     df['flujo_dinero'] = df.apply(lambda x: x['costo_total_usd'] if str(x['tipo_trx']).upper() == 'COMPRA' else -x['costo_total_usd'], axis=1)
 
-    # Precios
     df_precios_db['fecha'] = pd.to_datetime(df_precios_db['fecha']).dt.normalize().dt.tz_localize(None)
     df_precios_db['precio_cierre'] = pd.to_numeric(df_precios_db['precio_cierre'], errors='coerce')
     
     min_date = df['fecha'].min()
-    max_date = datetime.now()
+    if pd.isna(min_date): return pd.DataFrame()
     
-    if pd.isna(min_date): return pd.DataFrame() # Si no hay fechas válidas
-
-    all_dates = pd.date_range(start=min_date, end=max_date, freq='D').normalize().tz_localize(None)
-
-    # Inventario Diario
+    all_dates = pd.date_range(start=min_date, end=datetime.now(), freq='D').normalize().tz_localize(None)
     pivot_qty = df.pivot_table(index='fecha', columns='ticker', values='flujo_qty', aggfunc='sum').fillna(0)
     daily_holdings = pivot_qty.reindex(all_dates).fillna(0).cumsum()
-
-    # Inversión
     pivot_cost = df.groupby('fecha')['flujo_dinero'].sum().reindex(all_dates).fillna(0).cumsum()
-
-    # Cruce Precios
-    pivot_prices = df_precios_db.pivot_table(index='fecha', columns='ticker', values='precio_cierre')
-    pivot_prices = pivot_prices.reindex(all_dates).ffill().bfill()
-
-    # Valor Total
+    pivot_prices = df_precios_db.pivot_table(index='fecha', columns='ticker', values='precio_cierre').reindex(all_dates).ffill().bfill()
+    
     common_cols = daily_holdings.columns.intersection(pivot_prices.columns)
     valor_diario = daily_holdings[common_cols].multiply(pivot_prices[common_cols], axis=0).sum(axis=1)
 
-    history = pd.DataFrame({
-        'fecha': all_dates,
-        'valor_total': valor_diario,
-        'costo_inversion': pivot_cost
-    })
-
+    history = pd.DataFrame({'fecha': all_dates, 'valor_total': valor_diario, 'costo_inversion': pivot_cost})
     return history[history['costo_inversion'] > 0]
 
-# --- GESTIÓN DE USUARIOS (ADMIN) ---
 def crear_nuevo_usuario(datos_usuario):
-    """
-    Registra un nuevo usuario en la hoja 'Usuarios'.
-    datos_usuario: lista [usuario, password, id_cliente, nombre, rol, pyme_asociada]
-    """
     try:
         client = conectar_google()
         sheet = client.open_by_key(SHEET_ID).worksheet(SHEET_USERS)
-        
-        # Validación simple: Verificar si el usuario ya existe
-        usuarios_existentes = sheet.col_values(1) # Columna 'usuario'
-        if datos_usuario[0] in usuarios_existentes:
-            return False, "El nombre de usuario ya existe."
-            
-        # Validación de ID: Verificar si el ID ya existe
-        ids_existentes = sheet.col_values(3) # Columna 'id_cliente'
-        if str(datos_usuario[2]) in ids_existentes:
-            return False, "Este ID de cliente ya está registrado."
-
-        # Guardar
+        usuarios_existentes = sheet.col_values(1)
+        if datos_usuario[0] in usuarios_existentes: 
+            return False, "El usuario ya existe."
         sheet.append_row(datos_usuario)
+        logger.info(f"Usuario creado: {datos_usuario[0]}")
         return True, "Usuario creado exitosamente."
     except Exception as e:
-        return False, f"Error de conexión: {str(e)}"
+        logger.error(f"Error creando usuario: {str(e)}", exc_info=True)
+        return False, f"Error: {str(e)}"
+
+def guardar_transaccion(id_cli, fecha, ticker, tipo, cantidad, precio_unit, plataforma, comision, notas):
+    """
+    Guarda transacción con el orden CORRECTO según la estructura de Google Sheets
+    """
+    try:
+        client = conectar_google()
+        sheet = client.open_by_key(SHEET_ID).worksheet(SHEET_TRX)
+        
+        # 1. Generar ID Único
+        id_trx = f"TRX-{int(time.time())}-{random.randint(100,999)}"
+        
+        # 2. Determinar Categoría (ACCION vs CRYPTO)
+        plat_crypto = ['BINANCE', 'BYBIT', 'PHANTOM', 'WENIA', 'METAMASK', 'PHANTOM WALLET', 'COINBASE']
+        ticker_crypto = ['BTC-USD', 'ETH-USD', 'SOL-USD', 'USDT', 'USDC', 'BNB', 'XRP', 'ADA', 'JUP-USD', 'JTO-USD', 'NOS-USD', 'SHDW-USD']
+        
+        categoria = "ACCION"
+        if plataforma.upper() in plat_crypto or ticker.upper() in ticker_crypto or '-USD' in ticker.upper():
+            categoria = "CRYPTO"
+            
+        # 3. Calcular Costo Total
+        costo_total = float(cantidad) * float(precio_unit)
+        
+        # 4. Construir fila con el orden EXACTO de la hoja
+        row = [
+            sanitize_input(id_trx),                 # 1. ID_TRX
+            str(fecha).strip(),                     # 2. FECHA (DD/MM/YYYY) - sin sanitizar
+            sanitize_input(str(id_cli)),            # 3. ID_CLI
+            sanitize_input(tipo.upper()),           # 4. TIPO_TRX (COMPRA/VENTA)
+            sanitize_input(categoria),              # 5. CATEGORIA (ACCION/CRYPTO)
+            sanitize_input(plataforma.upper()),     # 6. PLATAFORMA
+            sanitize_input(ticker.upper()),         # 7. TICKER
+            float(cantidad),                        # 8. CANTIDAD
+            float(precio_unit),                     # 9. PRECIO_X_UNIT_USD
+            "",                                     # 10. TRM (Vacío por ahora)
+            float(costo_total),                     # 11. COSTO_TOTAL_USD
+            float(comision),                        # 12. COMISION_USD
+            "",                                     # 13. PALANCA_X (Vacío)
+        ]
+        
+        logger.info(f"💾 Guardando transacción: {tipo} {cantidad} {ticker} @ ${precio_unit}")
+        logger.info(f"   Fecha recibida: '{fecha}' | Fecha en row: '{row[1]}'")
+        logger.info(f"   Fila a guardar: {row}")
+        
+        sheet.append_row(row, value_input_option='USER_ENTERED')
+        
+        logger.info(f"✅ Transacción guardada: {ticker} para cliente {id_cli}")
+        return True, "Transacción registrada correctamente"
+        
+    except Exception as e:
+        logger.error(f"❌ Error guardando transacción: {str(e)}", exc_info=True)
+        return False, f"Error al guardar en base de datos: {str(e)}"
+    
+# --- PROCESAMIENTO COMPLETO CON CACHÉ ---
+def procesar_portafolio_completo(cliente_id_filtro=None, incluir_historia=True):
+    """
+    Pipeline completo: Cargar → Limpiar → FIFO → Precios
+    CON DOBLE VALIDACIÓN DE SEGURIDAD
+    """
+    df_raw, df_precios_db = cargar_datos_generales(cliente_id_filtro)
+    
+    if df_raw.empty:
+        return pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), df_precios_db
+    
+    # ===== DOBLE VALIDACIÓN DE SEGURIDAD =====
+    if cliente_id_filtro is not None:
+        if 'id_cliente' in df_raw.columns:
+            cliente_id_str = str(cliente_id_filtro).strip()
+            df_raw['id_cliente'] = df_raw['id_cliente'].astype(str).str.strip()
+            
+            # Verificar que SOLO hay datos del cliente correcto
+            ids_presentes = df_raw['id_cliente'].unique()
+            
+            if len(ids_presentes) > 1:
+                logger.error(f"🚨 VALIDACIÓN FALLÓ: Se encontraron {len(ids_presentes)} clientes diferentes: {ids_presentes}")
+                logger.error(f"Se esperaba SOLO: {cliente_id_str}")
+                # FILTRAR DE NUEVO (defensa en profundidad)
+                df_raw = df_raw[df_raw['id_cliente'] == cliente_id_str].copy()
+                logger.warning(f"♻️ Re-filtrado aplicado. Filas restantes: {len(df_raw)}")
+            
+            elif str(ids_presentes[0]) != cliente_id_str:
+                logger.error(f"🚨 VALIDACIÓN FALLÓ: Se esperaba {cliente_id_str}, pero se encontró {ids_presentes[0]}")
+                # FILTRAR DE NUEVO
+                df_raw = df_raw[df_raw['id_cliente'] == cliente_id_str].copy()
+                logger.warning(f"♻️ Re-filtrado aplicado. Filas restantes: {len(df_raw)}")
+            else:
+                logger.info(f"✅ Validación OK: Todos los datos pertenecen a {cliente_id_str}")
+    
+    # ===== CONTINUAR CON PROCESAMIENTO NORMAL =====
+    df_clean = procesar_transacciones(df_raw)
+    inventario = calcular_kardex(df_clean)
+    
+    if inventario.empty:
+        return df_clean, pd.DataFrame(), pd.DataFrame(), df_precios_db
+    
+    # Obtener precios de mercado
+    import market_data
+    df_final = market_data.obtener_precios(inventario)
+    
+    # Agregar categorías
+    if 'categoria' in df_clean.columns:
+        mapa_cat = df_clean[['ticker', 'categoria']].drop_duplicates(subset='ticker').set_index('ticker')['categoria']
+        df_final['categoria'] = df_final['ticker'].map(mapa_cat).fillna('Otros').str.upper()
+    else:
+        df_final['categoria'] = 'SIN CATEGORIA'
+    
+    # Calcular métricas adicionales
+    df_final['valor_usd'] = df_final['precio_market'] * df_final['cantidad']
+    df_final['costo_promedio'] = df_final.apply(
+        lambda x: x['costo_total_usd'] / x['cantidad'] if x['cantidad'] > 0 else 0, 
+        axis=1
+    )
+    df_final['PnL_Unitaria'] = df_final['valor_usd'] - df_final['costo_total_usd']
+    
+    # Preparar datos históricos
+    df_history = pd.DataFrame()
+    if incluir_historia:
+        df_history = preparar_datos_grafico(df_clean, df_precios_db)
+    
+    return df_clean, df_final, df_history, df_precios_db
+
+@st.cache_data(ttl=300, show_spinner=False)  # Cache por 5 minutos
+def compute_global_portfolio_cached(pyme_name, force_refresh=False):
+    """
+    Versión cacheada del procesamiento global.
+    force_refresh se usa como parte de la key para invalidar caché.
+    """
+    df_all_users = cargar_usuarios()
+    
+    if df_all_users.empty:
+        return {
+            'df_clean_global': pd.DataFrame(),
+            'df_final_global': pd.DataFrame(),
+            'df_history_global': pd.DataFrame(),
+            'df_all_users': pd.DataFrame(),
+            'ids_mis_clientes': []
+        }
+    
+    ids_mis_clientes = df_all_users[
+        (df_all_users['pyme_asociada'] == pyme_name) & 
+        (df_all_users['rol'] == 'cliente')
+    ]['id_cliente'].astype(str).tolist()
+    
+    if not ids_mis_clientes:
+        return {
+            'df_clean_global': pd.DataFrame(),
+            'df_final_global': pd.DataFrame(),
+            'df_history_global': pd.DataFrame(),
+            'df_all_users': df_all_users,
+            'ids_mis_clientes': []
+        }
+    
+    # Cargar todas las transacciones una sola vez
+    df_raw_all, df_precios_db = cargar_datos_generales(cliente_id_filtro=None)
+    
+    if df_raw_all.empty:
+        return {
+            'df_clean_global': pd.DataFrame(),
+            'df_final_global': pd.DataFrame(),
+            'df_history_global': pd.DataFrame(),
+            'df_all_users': df_all_users,
+            'ids_mis_clientes': ids_mis_clientes
+        }
+    
+    # Normalizar primero
+    df_raw_all.columns = [c.strip().lower().replace(' ', '_') for c in df_raw_all.columns]
+    
+    # Filtrar por clientes de esta PYME
+    col_id_raw = 'id_cliente' if 'id_cliente' in df_raw_all.columns else 'id_cli'
+    if col_id_raw in df_raw_all.columns:
+        df_raw_all[col_id_raw] = df_raw_all[col_id_raw].astype(str).str.strip()
+        df_trx_pyme = df_raw_all[df_raw_all[col_id_raw].isin(ids_mis_clientes)].copy()
+    else:
+        df_trx_pyme = pd.DataFrame()
+    
+    if df_trx_pyme.empty:
+        return {
+            'df_clean_global': pd.DataFrame(),
+            'df_final_global': pd.DataFrame(),
+            'df_history_global': pd.DataFrame(),
+            'df_all_users': df_all_users,
+            'ids_mis_clientes': ids_mis_clientes
+        }
+    
+    # Procesar
+    df_clean = procesar_transacciones(df_trx_pyme)
+    inventario_global = calcular_kardex(df_clean)
+    
+    if inventario_global.empty:
+        return {
+            'df_clean_global': df_clean,
+            'df_final_global': pd.DataFrame(),
+            'df_history_global': pd.DataFrame(),
+            'df_all_users': df_all_users,
+            'ids_mis_clientes': ids_mis_clientes
+        }
+    
+    import market_data
+    df_final_global = market_data.obtener_precios(inventario_global)
+    
+    if 'categoria' in df_clean.columns:
+        mapa_cat = df_clean[['ticker', 'categoria']].drop_duplicates(subset='ticker').set_index('ticker')['categoria']
+        df_final_global['categoria'] = df_final_global['ticker'].map(mapa_cat).fillna('Otros').str.upper()
+    else:
+        df_final_global['categoria'] = 'SIN CATEGORIA'
+    
+    df_final_global['valor_usd'] = df_final_global['precio_market'] * df_final_global['cantidad']
+    df_final_global['costo_promedio'] = df_final_global.apply(
+        lambda x: x['costo_total_usd'] / x['cantidad'] if x['cantidad'] > 0 else 0, 
+        axis=1
+    )
+    df_final_global['PnL_Unitaria'] = df_final_global['valor_usd'] - df_final_global['costo_total_usd']
+    
+    df_history_global = preparar_datos_grafico(df_clean, df_precios_db)
+    
+    return {
+        'df_clean_global': df_clean,
+        'df_final_global': df_final_global,
+        'df_history_global': df_history_global,
+        'df_all_users': df_all_users,
+        'ids_mis_clientes': ids_mis_clientes
+    }
