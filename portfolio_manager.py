@@ -104,7 +104,16 @@ def cargar_datos_generales(cliente_id_filtro=None):
         
         logger.info(f"📊 Datos RAW cargados: {len(df_trx)} filas")
         logger.info(f"Columnas después de normalizar: {df_trx.columns.tolist()}")
-        
+
+        # ===== FILTRAR POR ESTADO (SOFT DELETE) =====
+        if 'estado' in df_trx.columns:
+            df_trx = df_trx[
+                (df_trx['estado'].str.upper() == 'ACTIVO') |
+                (df_trx['estado'].isna()) |
+                (df_trx['estado'].str.strip() == '')
+            ].copy()
+            logger.info(f"📊 Filtrado por estado: {len(df_trx)} transacciones activas")
+
         # ===== 2. RENOMBRAR ALIAS CONOCIDOS =====
         if 'id_cli' in df_trx.columns and 'id_cliente' not in df_trx.columns:
             df_trx.rename(columns={'id_cli': 'id_cliente'}, inplace=True)
@@ -362,6 +371,7 @@ def guardar_transaccion(id_cli, fecha, ticker, tipo, cantidad, precio_unit, plat
             float(costo_total),                     # 11. COSTO_TOTAL_USD
             float(comision),                        # 12. COMISION_USD
             "",                                     # 13. PALANCA_X (Vacío)
+            "ACTIVO",                               # 14. ESTADO (soft delete)
         ]
         
         logger.info(f"💾 Guardando transacción: {tipo} {cantidad} {ticker} @ ${precio_unit}")
@@ -376,7 +386,110 @@ def guardar_transaccion(id_cli, fecha, ticker, tipo, cantidad, precio_unit, plat
     except Exception as e:
         logger.error(f"❌ Error guardando transacción: {str(e)}", exc_info=True)
         return False, f"Error al guardar en base de datos: {str(e)}"
-    
+
+
+def actualizar_estado_transaccion(id_trx, nuevo_estado):
+    """
+    Actualiza el estado de una transacción (soft delete).
+
+    Args:
+        id_trx: str - ID de la transacción (ej: TRX-1234567-123)
+        nuevo_estado: str - "ACTIVO" o "INACTIVO"
+
+    Returns:
+        tuple: (bool exito, str mensaje)
+    """
+    try:
+        client = conectar_google()
+        sheet = client.open_by_key(SHEET_ID).worksheet(SHEET_TRX)
+        data = sheet.get_all_values()
+
+        if len(data) <= 1:
+            return False, "No hay transacciones en la base de datos"
+
+        headers = [h.strip().lower().replace(' ', '_') for h in data[0]]
+
+        # Verificar/crear columna ESTADO si no existe
+        if 'estado' not in headers:
+            col_estado = len(headers) + 1
+            sheet.update_cell(1, col_estado, 'ESTADO')
+            headers.append('estado')
+            logger.info(f"✅ Columna 'ESTADO' creada en posición {col_estado}")
+
+        # Encontrar índices de columnas
+        idx_estado = headers.index('estado') + 1  # gspread usa 1-indexed
+        idx_id_trx = headers.index('id_trx') + 1 if 'id_trx' in headers else 1
+
+        # Buscar la fila de la transacción
+        for row_num, row in enumerate(data[1:], start=2):
+            if len(row) > 0 and str(row[idx_id_trx - 1]).strip() == str(id_trx).strip():
+                # Actualizar estado
+                sheet.update_cell(row_num, idx_estado, nuevo_estado.upper())
+                logger.info(f"✅ Transacción {id_trx} actualizada a estado '{nuevo_estado}'")
+                return True, f"Transacción marcada como {nuevo_estado}"
+
+        return False, f"Transacción {id_trx} no encontrada"
+
+    except Exception as e:
+        logger.error(f"❌ Error actualizando estado de transacción: {str(e)}", exc_info=True)
+        return False, f"Error: {str(e)}"
+
+
+def cargar_transacciones_cliente(cliente_id, incluir_inactivas=False):
+    """
+    Carga transacciones de un cliente para mostrar en UI.
+    A diferencia de cargar_datos_generales(), retorna datos sin procesar
+    para mostrar el historial completo.
+
+    Args:
+        cliente_id: str - ID del cliente
+        incluir_inactivas: bool - Si True, incluye transacciones eliminadas
+
+    Returns:
+        pd.DataFrame con columnas originales
+    """
+    try:
+        client = conectar_google()
+        sheet = client.open_by_key(SHEET_ID).worksheet(SHEET_TRX)
+        data = sheet.get_all_values()
+
+        if len(data) <= 1:
+            return pd.DataFrame()
+
+        # Crear DataFrame
+        df = pd.DataFrame(data[1:], columns=[h.strip() for h in data[0]])
+
+        # Normalizar columnas
+        df.columns = [c.strip().lower().replace(' ', '_') for c in df.columns]
+
+        # Renombrar alias
+        if 'id_cli' in df.columns and 'id_cliente' not in df.columns:
+            df.rename(columns={'id_cli': 'id_cliente'}, inplace=True)
+
+        # Filtrar por cliente
+        df['id_cliente'] = df['id_cliente'].astype(str).str.strip()
+        df = df[df['id_cliente'] == str(cliente_id).strip()].copy()
+
+        # Filtrar por estado si es necesario
+        if not incluir_inactivas and 'estado' in df.columns:
+            df = df[
+                (df['estado'].str.upper() == 'ACTIVO') |
+                (df['estado'].isna()) |
+                (df['estado'].str.strip() == '')
+            ].copy()
+
+        # Procesar fecha para ordenamiento
+        if 'fecha' in df.columns:
+            df['fecha'] = pd.to_datetime(df['fecha'], dayfirst=True, errors='coerce')
+            df = df.sort_values('fecha', ascending=False)  # Más recientes primero
+
+        return df
+
+    except Exception as e:
+        logger.error(f"❌ Error cargando transacciones para UI: {str(e)}", exc_info=True)
+        return pd.DataFrame()
+
+
 # --- PROCESAMIENTO COMPLETO CON CACHÉ ---
 def procesar_portafolio_completo(cliente_id_filtro=None, incluir_historia=True):
     """
@@ -462,35 +575,38 @@ def compute_global_portfolio_cached(pyme_name, force_refresh=False):
             'ids_mis_clientes': []
         }
     
-    ids_mis_clientes = df_all_users[
-        (df_all_users['pyme_asociada'] == pyme_name) & 
+    # Filtrar usuarios: solo clientes de esta PYME
+    df_users_pyme = df_all_users[
+        (df_all_users['pyme_asociada'] == pyme_name) &
         (df_all_users['rol'] == 'cliente')
-    ]['id_cliente'].astype(str).tolist()
-    
+    ].copy()
+
+    ids_mis_clientes = df_users_pyme['id_cliente'].astype(str).tolist()
+
     if not ids_mis_clientes:
         return {
             'df_clean_global': pd.DataFrame(),
             'df_final_global': pd.DataFrame(),
             'df_history_global': pd.DataFrame(),
-            'df_all_users': df_all_users,
+            'df_all_users': df_users_pyme,
             'ids_mis_clientes': []
         }
-    
+
     # Cargar todas las transacciones una sola vez
     df_raw_all, df_precios_db = cargar_datos_generales(cliente_id_filtro=None)
-    
+
     if df_raw_all.empty:
         return {
             'df_clean_global': pd.DataFrame(),
             'df_final_global': pd.DataFrame(),
             'df_history_global': pd.DataFrame(),
-            'df_all_users': df_all_users,
+            'df_all_users': df_users_pyme,
             'ids_mis_clientes': ids_mis_clientes
         }
-    
+
     # Normalizar primero
     df_raw_all.columns = [c.strip().lower().replace(' ', '_') for c in df_raw_all.columns]
-    
+
     # Filtrar por clientes de esta PYME
     col_id_raw = 'id_cliente' if 'id_cliente' in df_raw_all.columns else 'id_cli'
     if col_id_raw in df_raw_all.columns:
@@ -498,26 +614,26 @@ def compute_global_portfolio_cached(pyme_name, force_refresh=False):
         df_trx_pyme = df_raw_all[df_raw_all[col_id_raw].isin(ids_mis_clientes)].copy()
     else:
         df_trx_pyme = pd.DataFrame()
-    
+
     if df_trx_pyme.empty:
         return {
             'df_clean_global': pd.DataFrame(),
             'df_final_global': pd.DataFrame(),
             'df_history_global': pd.DataFrame(),
-            'df_all_users': df_all_users,
+            'df_all_users': df_users_pyme,
             'ids_mis_clientes': ids_mis_clientes
         }
-    
+
     # Procesar
     df_clean = procesar_transacciones(df_trx_pyme)
     inventario_global = calcular_kardex(df_clean)
-    
+
     if inventario_global.empty:
         return {
             'df_clean_global': df_clean,
             'df_final_global': pd.DataFrame(),
             'df_history_global': pd.DataFrame(),
-            'df_all_users': df_all_users,
+            'df_all_users': df_users_pyme,
             'ids_mis_clientes': ids_mis_clientes
         }
     
@@ -538,11 +654,245 @@ def compute_global_portfolio_cached(pyme_name, force_refresh=False):
     df_final_global['PnL_Unitaria'] = df_final_global['valor_usd'] - df_final_global['costo_total_usd']
     
     df_history_global = preparar_datos_grafico(df_clean, df_precios_db)
-    
+
     return {
         'df_clean_global': df_clean,
         'df_final_global': df_final_global,
         'df_history_global': df_history_global,
-        'df_all_users': df_all_users,
+        'df_all_users': df_users_pyme,
         'ids_mis_clientes': ids_mis_clientes
     }
+
+
+# ============================================================================
+# MODO SNAPSHOT - FUNCIONES NUEVAS
+# ============================================================================
+
+def guardar_snapshot_como_transacciones(id_cliente, plataforma, activos_list):
+    """
+    Guarda el estado actual del portfolio como transacciones COMPRA.
+
+    Args:
+        id_cliente: str - ID del cliente
+        plataforma: str - "HAPI" | "IBKR" | "BINANCE" | etc.
+        activos_list: list[dict] - Lista de activos con estructura:
+            [{'ticker': 'AAPL', 'cantidad': 10.5, 'precio_promedio': 150.25}, ...]
+
+    Returns:
+        tuple: (bool exito, str mensaje, int num_transacciones)
+    """
+    try:
+        if not activos_list:
+            return False, "No hay activos para guardar", 0
+
+        fecha_actual = datetime.now().strftime("%d/%m/%Y")
+        num_guardadas = 0
+        errores = []
+
+        for activo in activos_list:
+            ticker = activo.get('ticker', '').upper().strip()
+            cantidad = float(activo.get('cantidad', 0))
+            precio_promedio = float(activo.get('precio_promedio', 0))
+
+            if not ticker or cantidad <= 0 or precio_promedio <= 0:
+                errores.append(f"Datos inválidos para {ticker}")
+                continue
+
+            # Usar la función existente para guardar
+            ok, msg = guardar_transaccion(
+                id_cli=id_cliente,
+                fecha=fecha_actual,
+                ticker=ticker,
+                tipo="COMPRA",
+                cantidad=cantidad,
+                precio_unit=precio_promedio,
+                plataforma=plataforma,
+                comision=0,
+                notas="[SNAPSHOT] Carga inicial"
+            )
+
+            if ok:
+                num_guardadas += 1
+                logger.info(f"✅ Snapshot guardado: {ticker} x {cantidad} @ ${precio_promedio}")
+            else:
+                errores.append(f"{ticker}: {msg}")
+
+        if num_guardadas > 0:
+            # Actualizar método de carga del usuario
+            actualizar_metodo_carga(id_cliente, 'snapshot')
+
+            if errores:
+                return True, f"Guardadas {num_guardadas} transacciones. Errores: {'; '.join(errores)}", num_guardadas
+            return True, f"Guardadas {num_guardadas} transacciones exitosamente", num_guardadas
+        else:
+            return False, f"No se pudo guardar ninguna transacción. Errores: {'; '.join(errores)}", 0
+
+    except Exception as e:
+        logger.error(f"❌ Error en guardar_snapshot: {str(e)}", exc_info=True)
+        return False, f"Error: {str(e)}", 0
+
+
+def detectar_metodo_carga(cliente_id):
+    """
+    Detecta si un cliente usa modo snapshot o completo.
+
+    Returns:
+        str: 'snapshot' | 'completo' | 'mixto' | 'vacio'
+    """
+    try:
+        # 1. Primero intentar leer campo metodo_carga de la BD
+        client = conectar_google()
+        sheet = client.open_by_key(SHEET_ID).worksheet(SHEET_USERS)
+        data = sheet.get_all_values()
+
+        if len(data) <= 1:
+            return 'vacio'
+
+        headers = [h.strip().lower() for h in data[0]]
+
+        # Buscar columna metodo_carga
+        if 'metodo_carga' in headers:
+            idx_metodo = headers.index('metodo_carga')
+            idx_id = headers.index('id_cliente') if 'id_cliente' in headers else -1
+
+            if idx_id >= 0:
+                for row in data[1:]:
+                    if len(row) > idx_id and str(row[idx_id]).strip() == str(cliente_id).strip():
+                        if len(row) > idx_metodo and row[idx_metodo].strip():
+                            return row[idx_metodo].strip().lower()
+                        break
+
+        # 2. Si no hay campo, inferir del historial de transacciones
+        df_trx, _ = cargar_datos_generales(cliente_id_filtro=cliente_id)
+
+        if df_trx.empty:
+            return 'vacio'
+
+        # Procesar fechas
+        df_trx = procesar_transacciones(df_trx)
+
+        if 'fecha' not in df_trx.columns or df_trx['fecha'].isna().all():
+            return 'vacio'
+
+        # Analizar fechas
+        fechas_unicas = df_trx['fecha'].dropna().unique()
+
+        if len(fechas_unicas) == 0:
+            return 'vacio'
+        elif len(fechas_unicas) == 1:
+            # Todas las transacciones en una sola fecha → probablemente snapshot
+            fecha_unica = pd.to_datetime(fechas_unicas[0])
+            dias_desde = (datetime.now() - fecha_unica).days
+
+            if dias_desde <= 7:
+                return 'snapshot'
+            else:
+                return 'completo'
+        else:
+            # Múltiples fechas → completo o mixto
+            fecha_min = pd.to_datetime(df_trx['fecha'].min())
+            fecha_max = pd.to_datetime(df_trx['fecha'].max())
+            rango_dias = (fecha_max - fecha_min).days
+
+            if rango_dias <= 7:
+                return 'snapshot'
+            else:
+                return 'completo'
+
+    except Exception as e:
+        logger.error(f"❌ Error detectando método: {str(e)}", exc_info=True)
+        return 'vacio'
+
+
+def actualizar_metodo_carga(cliente_id, nuevo_metodo):
+    """
+    Actualiza el campo metodo_carga en Sheet "Usuarios".
+    Si la columna no existe, la crea.
+
+    Args:
+        cliente_id: str
+        nuevo_metodo: str - "snapshot" | "completo" | "mixto"
+
+    Returns:
+        bool: True si exitoso
+    """
+    try:
+        client = conectar_google()
+        sheet = client.open_by_key(SHEET_ID).worksheet(SHEET_USERS)
+        data = sheet.get_all_values()
+
+        if len(data) <= 1:
+            logger.warning("Sheet de usuarios vacía")
+            return False
+
+        headers = [h.strip().lower() for h in data[0]]
+
+        # Verificar si existe la columna metodo_carga
+        if 'metodo_carga' not in headers:
+            # Agregar columna al final
+            col_nueva = len(headers) + 1
+            sheet.update_cell(1, col_nueva, 'metodo_carga')
+            headers.append('metodo_carga')
+            logger.info(f"✅ Columna 'metodo_carga' creada en posición {col_nueva}")
+
+        # Encontrar índice de columnas
+        idx_metodo = headers.index('metodo_carga') + 1  # +1 porque gspread usa 1-indexed
+        idx_id = headers.index('id_cliente') + 1 if 'id_cliente' in headers else -1
+
+        if idx_id < 0:
+            logger.error("No se encontró columna id_cliente")
+            return False
+
+        # Buscar fila del cliente
+        for row_num, row in enumerate(data[1:], start=2):
+            if len(row) >= idx_id and str(row[idx_id - 1]).strip() == str(cliente_id).strip():
+                # Actualizar valor
+                sheet.update_cell(row_num, idx_metodo, nuevo_metodo)
+                logger.info(f"✅ metodo_carga actualizado a '{nuevo_metodo}' para cliente {cliente_id}")
+                return True
+
+        logger.warning(f"Cliente {cliente_id} no encontrado en la BD")
+        return False
+
+    except Exception as e:
+        logger.error(f"❌ Error actualizando método: {str(e)}", exc_info=True)
+        return False
+
+
+def procesar_portafolio_auto(cliente_id, incluir_historia=True):
+    """
+    Pipeline inteligente que procesa portfolio según método detectado.
+
+    Proceso:
+    1. Detectar método con detectar_metodo_carga()
+    2. Si método == 'snapshot' o 'vacio':
+       - incluir_historia = False (forzar)
+       - df_history estará vacío
+    3. Si método == 'completo' o 'mixto':
+       - Usar incluir_historia según parámetro
+
+    Returns:
+        tuple: (df_clean, df_final, df_history, df_precios_db, metodo_usado)
+    """
+    # Detectar método
+    metodo = detectar_metodo_carga(cliente_id)
+    logger.info(f"📊 Método detectado para {cliente_id}: {metodo}")
+
+    # Ajustar parámetro según método
+    if metodo in ['snapshot', 'vacio']:
+        incluir_historia_real = False
+        logger.info(f"📸 Modo snapshot: deshabilitando historial")
+    else:
+        incluir_historia_real = incluir_historia
+
+    # Llamar a la función existente
+    df_clean, df_final, df_history, df_precios_db = procesar_portafolio_completo(
+        cliente_id_filtro=cliente_id,
+        incluir_historia=incluir_historia_real
+    )
+
+    # En modo snapshot, asegurar que df_history esté vacío
+    if metodo == 'snapshot':
+        df_history = pd.DataFrame()
+
+    return df_clean, df_final, df_history, df_precios_db, metodo

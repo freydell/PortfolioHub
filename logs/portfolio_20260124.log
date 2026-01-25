@@ -1,0 +1,335 @@
+2026-01-24 22:08:22,177 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:08:25,478 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:08:27,323 - portfolio_manager - INFO - 📊 Datos RAW cargados: 85 filas
+2026-01-24 22:08:27,324 - portfolio_manager - INFO - Columnas después de normalizar: ['id_trx', 'fecha', 'id_cli', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:08:27,332 - portfolio_manager - INFO - 📊 Filtrado por estado: 84 transacciones activas
+2026-01-24 22:08:27,334 - portfolio_manager - INFO - ✅ Renombrado: id_cli → id_cliente
+2026-01-24 22:08:27,335 - portfolio_manager - INFO - 📊 Transacciones cargadas: 84 filas (filtro: None)
+2026-01-24 22:08:28,513 - portfolio_manager - INFO - Precios históricos cargados: 5213 registros
+2026-01-24 22:08:28,539 - portfolio_manager - INFO - Transacciones procesadas: 76 filas con columnas: ['id_trx', 'fecha', 'id_cliente', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:08:28,546 - market_data - INFO - Consultando precios para 14 activos...
+2026-01-24 22:08:28,547 - market_data - INFO - Procesando acciones: ['AAPL', 'BTC', 'HIMS', 'HOOD', 'NKE', 'PLTR', 'QSI', 'STKE', 'TSLA']
+2026-01-24 22:08:29,338 - market_data - INFO - Precio Finnhub obtenido: AAPL = $248.04
+2026-01-24 22:08:30,106 - market_data - INFO - Precio Finnhub obtenido: BTC = $39.58
+2026-01-24 22:08:30,736 - market_data - INFO - Precio Finnhub obtenido: HIMS = $29.62
+2026-01-24 22:08:31,391 - market_data - INFO - Precio Finnhub obtenido: HOOD = $106.99
+2026-01-24 22:08:32,063 - market_data - INFO - Precio Finnhub obtenido: NKE = $65.04
+2026-01-24 22:08:33,083 - market_data - INFO - Precio Finnhub obtenido: PLTR = $169.6
+2026-01-24 22:08:33,716 - market_data - INFO - Precio Finnhub obtenido: QSI = $1.25
+2026-01-24 22:08:34,405 - market_data - INFO - Precio Finnhub obtenido: STKE = $1.91
+2026-01-24 22:08:35,072 - market_data - INFO - Precio Finnhub obtenido: TSLA = $449.06
+2026-01-24 22:08:36,129 - market_data - INFO - Precio CoinGecko: BTC-USD = $89024
+2026-01-24 22:08:36,129 - market_data - INFO - Precio CoinGecko: JTO-USD = $0.339006
+2026-01-24 22:08:36,130 - market_data - INFO - Precio CoinGecko: JUP-USD = $0.198502
+2026-01-24 22:08:36,130 - market_data - INFO - Precio CoinGecko: NOS-USD = $0.259427
+2026-01-24 22:08:36,130 - market_data - INFO - Precio CoinGecko: SOL-USD = $126.89
+2026-01-24 22:12:07,852 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:12:10,551 - portfolio_manager - INFO - 📊 Datos RAW cargados: 85 filas
+2026-01-24 22:12:10,552 - portfolio_manager - INFO - Columnas después de normalizar: ['id_trx', 'fecha', 'id_cli', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:12:10,558 - portfolio_manager - INFO - 📊 Filtrado por estado: 84 transacciones activas
+2026-01-24 22:12:10,561 - portfolio_manager - INFO - ✅ Renombrado: id_cli → id_cliente
+2026-01-24 22:12:10,567 - portfolio_manager - INFO - 🔍 IDs únicos ANTES de filtrar: ['1152211354' '1152470168' '20/01/2026' '6883943536' 'DD9A888B-3A8']
+2026-01-24 22:12:10,567 - portfolio_manager - INFO - 🎯 Filtrando por: '1152211354'
+2026-01-24 22:12:10,569 - portfolio_manager - INFO - ✅ IDs únicos DESPUÉS de filtrar: ['1152211354']
+2026-01-24 22:12:10,570 - portfolio_manager - INFO - 📊 Transacciones cargadas: 61 filas (filtro: 1152211354)
+2026-01-24 22:12:11,781 - portfolio_manager - INFO - Precios históricos cargados: 5213 registros
+2026-01-24 22:12:11,788 - portfolio_manager - INFO - ✅ Validación OK: Todos los datos pertenecen a 1152211354
+2026-01-24 22:12:11,803 - portfolio_manager - INFO - Transacciones procesadas: 61 filas con columnas: ['id_trx', 'fecha', 'id_cliente', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:12:11,810 - market_data - INFO - Consultando precios para 11 activos...
+2026-01-24 22:12:11,810 - market_data - INFO - Procesando acciones: ['BTC', 'HIMS', 'HOOD', 'QSI', 'STKE', 'TSLA']
+2026-01-24 22:12:12,453 - market_data - INFO - Precio Finnhub obtenido: BTC = $39.58
+2026-01-24 22:12:13,101 - market_data - INFO - Precio Finnhub obtenido: HIMS = $29.62
+2026-01-24 22:12:13,824 - market_data - INFO - Precio Finnhub obtenido: HOOD = $106.99
+2026-01-24 22:12:14,461 - market_data - INFO - Precio Finnhub obtenido: QSI = $1.25
+2026-01-24 22:12:15,099 - market_data - INFO - Precio Finnhub obtenido: STKE = $1.91
+2026-01-24 22:12:15,738 - market_data - INFO - Precio Finnhub obtenido: TSLA = $449.06
+2026-01-24 22:12:16,275 - market_data - INFO - Precio CoinGecko: BTC-USD = $89015
+2026-01-24 22:12:16,276 - market_data - INFO - Precio CoinGecko: JTO-USD = $0.339255
+2026-01-24 22:12:16,276 - market_data - INFO - Precio CoinGecko: JUP-USD = $0.198385
+2026-01-24 22:12:16,276 - market_data - INFO - Precio CoinGecko: NOS-USD = $0.259438
+2026-01-24 22:12:16,276 - market_data - INFO - Precio CoinGecko: SOL-USD = $126.86
+2026-01-24 22:12:17,673 - market_data - INFO - ✅ TRM actualizada: $3,669.15
+2026-01-24 22:12:53,759 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:17:12,692 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:18:22,091 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:18:24,398 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:18:26,140 - portfolio_manager - INFO - 📊 Datos RAW cargados: 85 filas
+2026-01-24 22:18:26,140 - portfolio_manager - INFO - Columnas después de normalizar: ['id_trx', 'fecha', 'id_cli', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:18:26,142 - portfolio_manager - INFO - 📊 Filtrado por estado: 84 transacciones activas
+2026-01-24 22:18:26,143 - portfolio_manager - INFO - ✅ Renombrado: id_cli → id_cliente
+2026-01-24 22:18:26,144 - portfolio_manager - INFO - 📊 Transacciones cargadas: 84 filas (filtro: None)
+2026-01-24 22:18:27,386 - portfolio_manager - INFO - Precios históricos cargados: 5213 registros
+2026-01-24 22:18:27,401 - portfolio_manager - INFO - Transacciones procesadas: 76 filas con columnas: ['id_trx', 'fecha', 'id_cliente', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:18:27,406 - market_data - INFO - Consultando precios para 14 activos...
+2026-01-24 22:18:27,406 - market_data - INFO - Procesando acciones: ['AAPL', 'BTC', 'HIMS', 'HOOD', 'NKE', 'PLTR', 'QSI', 'STKE', 'TSLA']
+2026-01-24 22:18:28,385 - market_data - INFO - Precio Finnhub obtenido: AAPL = $248.04
+2026-01-24 22:18:29,118 - market_data - INFO - Precio Finnhub obtenido: BTC = $39.58
+2026-01-24 22:18:29,760 - market_data - INFO - Precio Finnhub obtenido: HIMS = $29.62
+2026-01-24 22:18:30,405 - market_data - INFO - Precio Finnhub obtenido: HOOD = $106.99
+2026-01-24 22:18:31,051 - market_data - INFO - Precio Finnhub obtenido: NKE = $65.04
+2026-01-24 22:18:31,780 - market_data - INFO - Precio Finnhub obtenido: PLTR = $169.6
+2026-01-24 22:18:32,455 - market_data - INFO - Precio Finnhub obtenido: QSI = $1.25
+2026-01-24 22:18:33,135 - market_data - INFO - Precio Finnhub obtenido: STKE = $1.91
+2026-01-24 22:18:33,863 - market_data - INFO - Precio Finnhub obtenido: TSLA = $449.06
+2026-01-24 22:18:34,537 - market_data - INFO - Precio CoinGecko: BTC-USD = $88943
+2026-01-24 22:18:34,537 - market_data - INFO - Precio CoinGecko: JTO-USD = $0.338782
+2026-01-24 22:18:34,538 - market_data - INFO - Precio CoinGecko: JUP-USD = $0.198284
+2026-01-24 22:18:34,538 - market_data - INFO - Precio CoinGecko: NOS-USD = $0.25942
+2026-01-24 22:18:34,538 - market_data - INFO - Precio CoinGecko: SOL-USD = $126.77
+2026-01-24 22:19:31,711 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:19:33,617 - portfolio_manager - INFO - 📊 Datos RAW cargados: 85 filas
+2026-01-24 22:19:33,617 - portfolio_manager - INFO - Columnas después de normalizar: ['id_trx', 'fecha', 'id_cli', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:19:33,619 - portfolio_manager - INFO - 📊 Filtrado por estado: 84 transacciones activas
+2026-01-24 22:19:33,620 - portfolio_manager - INFO - ✅ Renombrado: id_cli → id_cliente
+2026-01-24 22:19:33,621 - portfolio_manager - INFO - 🔍 IDs únicos ANTES de filtrar: ['1152211354' '1152470168' '20/01/2026' '6883943536' 'DD9A888B-3A8']
+2026-01-24 22:19:33,621 - portfolio_manager - INFO - 🎯 Filtrando por: '1152211354'
+2026-01-24 22:19:33,622 - portfolio_manager - INFO - ✅ IDs únicos DESPUÉS de filtrar: ['1152211354']
+2026-01-24 22:19:33,622 - portfolio_manager - INFO - 📊 Transacciones cargadas: 61 filas (filtro: 1152211354)
+2026-01-24 22:19:34,717 - portfolio_manager - INFO - Precios históricos cargados: 5213 registros
+2026-01-24 22:19:34,723 - portfolio_manager - INFO - ✅ Validación OK: Todos los datos pertenecen a 1152211354
+2026-01-24 22:19:34,729 - portfolio_manager - INFO - Transacciones procesadas: 61 filas con columnas: ['id_trx', 'fecha', 'id_cliente', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:19:34,733 - market_data - INFO - Consultando precios para 11 activos...
+2026-01-24 22:19:34,734 - market_data - INFO - Procesando acciones: ['BTC', 'HIMS', 'HOOD', 'QSI', 'STKE', 'TSLA']
+2026-01-24 22:19:35,563 - market_data - INFO - Precio Finnhub obtenido: BTC = $39.58
+2026-01-24 22:19:36,257 - market_data - INFO - Precio Finnhub obtenido: HIMS = $29.62
+2026-01-24 22:19:36,957 - market_data - INFO - Precio Finnhub obtenido: HOOD = $106.99
+2026-01-24 22:19:37,722 - market_data - INFO - Precio Finnhub obtenido: QSI = $1.25
+2026-01-24 22:19:38,411 - market_data - INFO - Precio Finnhub obtenido: STKE = $1.91
+2026-01-24 22:19:39,175 - market_data - INFO - Precio Finnhub obtenido: TSLA = $449.06
+2026-01-24 22:19:39,904 - market_data - INFO - Precio CoinGecko: BTC-USD = $88932
+2026-01-24 22:19:39,904 - market_data - INFO - Precio CoinGecko: JTO-USD = $0.338688
+2026-01-24 22:19:39,904 - market_data - INFO - Precio CoinGecko: JUP-USD = $0.198243
+2026-01-24 22:19:39,904 - market_data - INFO - Precio CoinGecko: NOS-USD = $0.25942
+2026-01-24 22:19:39,904 - market_data - INFO - Precio CoinGecko: SOL-USD = $126.75
+2026-01-24 22:19:50,011 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:19:53,930 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:19:56,320 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:20:45,443 - portfolio_manager - INFO - ✅ Transacción TRX-1769139915-676 actualizada a estado 'INACTIVO'
+2026-01-24 22:28:13,531 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:28:15,773 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:28:17,499 - portfolio_manager - INFO - 📊 Datos RAW cargados: 85 filas
+2026-01-24 22:28:17,499 - portfolio_manager - INFO - Columnas después de normalizar: ['id_trx', 'fecha', 'id_cli', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:28:17,504 - portfolio_manager - INFO - 📊 Filtrado por estado: 83 transacciones activas
+2026-01-24 22:28:17,507 - portfolio_manager - INFO - ✅ Renombrado: id_cli → id_cliente
+2026-01-24 22:28:17,507 - portfolio_manager - INFO - 📊 Transacciones cargadas: 83 filas (filtro: None)
+2026-01-24 22:28:18,758 - portfolio_manager - INFO - Precios históricos cargados: 5213 registros
+2026-01-24 22:28:18,782 - portfolio_manager - INFO - Transacciones procesadas: 75 filas con columnas: ['id_trx', 'fecha', 'id_cliente', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:28:18,789 - market_data - INFO - Consultando precios para 13 activos...
+2026-01-24 22:28:18,789 - market_data - INFO - Procesando acciones: ['AAPL', 'HIMS', 'HOOD', 'NKE', 'PLTR', 'QSI', 'STKE', 'TSLA']
+2026-01-24 22:28:19,669 - market_data - INFO - Precio Finnhub obtenido: AAPL = $248.04
+2026-01-24 22:28:20,597 - market_data - INFO - Precio Finnhub obtenido: HIMS = $29.62
+2026-01-24 22:28:21,252 - market_data - INFO - Precio Finnhub obtenido: HOOD = $106.99
+2026-01-24 22:28:21,932 - market_data - INFO - Precio Finnhub obtenido: NKE = $65.04
+2026-01-24 22:28:22,629 - market_data - INFO - Precio Finnhub obtenido: PLTR = $169.6
+2026-01-24 22:28:23,376 - market_data - INFO - Precio Finnhub obtenido: QSI = $1.25
+2026-01-24 22:28:24,014 - market_data - INFO - Precio Finnhub obtenido: STKE = $1.91
+2026-01-24 22:28:24,662 - market_data - INFO - Precio Finnhub obtenido: TSLA = $449.06
+2026-01-24 22:28:25,368 - market_data - INFO - Precio CoinGecko: BTC-USD = $88908
+2026-01-24 22:28:25,369 - market_data - INFO - Precio CoinGecko: JTO-USD = $0.338163
+2026-01-24 22:28:25,369 - market_data - INFO - Precio CoinGecko: JUP-USD = $0.197609
+2026-01-24 22:28:25,369 - market_data - INFO - Precio CoinGecko: NOS-USD = $0.259187
+2026-01-24 22:28:25,369 - market_data - INFO - Precio CoinGecko: SOL-USD = $126.61
+2026-01-24 22:34:25,451 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:34:27,192 - portfolio_manager - INFO - 📊 Datos RAW cargados: 85 filas
+2026-01-24 22:34:27,192 - portfolio_manager - INFO - Columnas después de normalizar: ['id_trx', 'fecha', 'id_cli', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:34:27,196 - portfolio_manager - INFO - 📊 Filtrado por estado: 83 transacciones activas
+2026-01-24 22:34:27,196 - portfolio_manager - INFO - ✅ Renombrado: id_cli → id_cliente
+2026-01-24 22:34:27,198 - portfolio_manager - INFO - 🔍 IDs únicos ANTES de filtrar: ['1152211354' '1152470168' '20/01/2026' '6883943536' 'DD9A888B-3A8']
+2026-01-24 22:34:27,198 - portfolio_manager - INFO - 🎯 Filtrando por: '1152211354'
+2026-01-24 22:34:27,199 - portfolio_manager - INFO - ✅ IDs únicos DESPUÉS de filtrar: ['1152211354']
+2026-01-24 22:34:27,199 - portfolio_manager - INFO - 📊 Transacciones cargadas: 60 filas (filtro: 1152211354)
+2026-01-24 22:34:28,327 - portfolio_manager - INFO - Precios históricos cargados: 5213 registros
+2026-01-24 22:34:28,333 - portfolio_manager - INFO - ✅ Validación OK: Todos los datos pertenecen a 1152211354
+2026-01-24 22:34:28,339 - portfolio_manager - INFO - Transacciones procesadas: 60 filas con columnas: ['id_trx', 'fecha', 'id_cliente', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:34:28,345 - market_data - INFO - Consultando precios para 10 activos...
+2026-01-24 22:34:28,345 - market_data - INFO - Procesando acciones: ['HIMS', 'HOOD', 'QSI', 'STKE', 'TSLA']
+2026-01-24 22:34:29,017 - market_data - INFO - Precio Finnhub obtenido: HIMS = $29.62
+2026-01-24 22:34:29,697 - market_data - INFO - Precio Finnhub obtenido: HOOD = $106.99
+2026-01-24 22:34:30,378 - market_data - INFO - Precio Finnhub obtenido: QSI = $1.25
+2026-01-24 22:34:31,014 - market_data - INFO - Precio Finnhub obtenido: STKE = $1.91
+2026-01-24 22:34:31,661 - market_data - INFO - Precio Finnhub obtenido: TSLA = $449.06
+2026-01-24 22:34:32,198 - market_data - INFO - Precio CoinGecko: BTC-USD = $88741
+2026-01-24 22:34:32,199 - market_data - INFO - Precio CoinGecko: JTO-USD = $0.337354
+2026-01-24 22:34:32,199 - market_data - INFO - Precio CoinGecko: JUP-USD = $0.197258
+2026-01-24 22:34:32,199 - market_data - INFO - Precio CoinGecko: NOS-USD = $0.259283
+2026-01-24 22:34:32,199 - market_data - INFO - Precio CoinGecko: SOL-USD = $126.43
+2026-01-24 22:35:18,216 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:35:24,620 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:35:26,988 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:44:12,588 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:44:14,797 - portfolio_manager - INFO - 📊 Datos RAW cargados: 85 filas
+2026-01-24 22:44:14,797 - portfolio_manager - INFO - Columnas después de normalizar: ['id_trx', 'fecha', 'id_cli', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:44:14,800 - portfolio_manager - INFO - 📊 Filtrado por estado: 83 transacciones activas
+2026-01-24 22:44:14,802 - portfolio_manager - INFO - ✅ Renombrado: id_cli → id_cliente
+2026-01-24 22:44:14,803 - portfolio_manager - INFO - 🔍 IDs únicos ANTES de filtrar: ['1152211354' '1152470168' '20/01/2026' '6883943536' 'DD9A888B-3A8']
+2026-01-24 22:44:14,803 - portfolio_manager - INFO - 🎯 Filtrando por: 'DD9A888B-3A8'
+2026-01-24 22:44:14,805 - portfolio_manager - INFO - ✅ IDs únicos DESPUÉS de filtrar: ['DD9A888B-3A8']
+2026-01-24 22:44:14,805 - portfolio_manager - INFO - 📊 Transacciones cargadas: 1 filas (filtro: DD9A888B-3A8)
+2026-01-24 22:44:15,863 - portfolio_manager - INFO - Precios históricos cargados: 5213 registros
+2026-01-24 22:44:15,868 - portfolio_manager - INFO - ✅ Validación OK: Todos los datos pertenecen a DD9A888B-3A8
+2026-01-24 22:44:15,879 - portfolio_manager - INFO - Transacciones procesadas: 1 filas con columnas: ['id_trx', 'fecha', 'id_cliente', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:44:15,885 - market_data - INFO - Consultando precios para 1 activos...
+2026-01-24 22:44:16,478 - market_data - INFO - Precio CoinGecko: BTC-USD = $88790
+2026-01-24 22:44:17,768 - market_data - INFO - ✅ TRM actualizada: $3,669.15
+2026-01-24 22:44:27,675 - portfolio_manager - INFO - 📊 Datos RAW cargados: 85 filas
+2026-01-24 22:44:27,678 - portfolio_manager - INFO - Columnas después de normalizar: ['id_trx', 'fecha', 'id_cli', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:44:27,682 - portfolio_manager - INFO - 📊 Filtrado por estado: 83 transacciones activas
+2026-01-24 22:44:27,683 - portfolio_manager - INFO - ✅ Renombrado: id_cli → id_cliente
+2026-01-24 22:44:27,684 - portfolio_manager - INFO - 🔍 IDs únicos ANTES de filtrar: ['1152211354' '1152470168' '20/01/2026' '6883943536' 'DD9A888B-3A8']
+2026-01-24 22:44:27,684 - portfolio_manager - INFO - 🎯 Filtrando por: 'DD9A888B-3A8'
+2026-01-24 22:44:27,687 - portfolio_manager - INFO - ✅ IDs únicos DESPUÉS de filtrar: ['DD9A888B-3A8']
+2026-01-24 22:44:27,687 - portfolio_manager - INFO - 📊 Transacciones cargadas: 1 filas (filtro: DD9A888B-3A8)
+2026-01-24 22:44:28,722 - portfolio_manager - INFO - Precios históricos cargados: 5213 registros
+2026-01-24 22:44:28,726 - portfolio_manager - INFO - ✅ Validación OK: Todos los datos pertenecen a DD9A888B-3A8
+2026-01-24 22:44:28,728 - portfolio_manager - INFO - Transacciones procesadas: 1 filas con columnas: ['id_trx', 'fecha', 'id_cliente', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:44:28,730 - market_data - INFO - Consultando precios para 1 activos...
+2026-01-24 22:44:28,876 - market_data - INFO - Precio CoinGecko: BTC-USD = $88790
+2026-01-24 22:44:58,729 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:45:00,944 - portfolio_manager - INFO - 📊 Datos RAW cargados: 85 filas
+2026-01-24 22:45:00,945 - portfolio_manager - INFO - Columnas después de normalizar: ['id_trx', 'fecha', 'id_cli', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:45:00,947 - portfolio_manager - INFO - 📊 Filtrado por estado: 83 transacciones activas
+2026-01-24 22:45:00,947 - portfolio_manager - INFO - ✅ Renombrado: id_cli → id_cliente
+2026-01-24 22:45:00,948 - portfolio_manager - INFO - 🔍 IDs únicos ANTES de filtrar: ['1152211354' '1152470168' '20/01/2026' '6883943536' 'DD9A888B-3A8']
+2026-01-24 22:45:00,948 - portfolio_manager - INFO - 🎯 Filtrando por: '1152211354'
+2026-01-24 22:45:00,949 - portfolio_manager - INFO - ✅ IDs únicos DESPUÉS de filtrar: ['1152211354']
+2026-01-24 22:45:00,949 - portfolio_manager - INFO - 📊 Transacciones cargadas: 60 filas (filtro: 1152211354)
+2026-01-24 22:45:02,065 - portfolio_manager - INFO - Precios históricos cargados: 5213 registros
+2026-01-24 22:45:02,071 - portfolio_manager - INFO - ✅ Validación OK: Todos los datos pertenecen a 1152211354
+2026-01-24 22:45:02,078 - portfolio_manager - INFO - Transacciones procesadas: 60 filas con columnas: ['id_trx', 'fecha', 'id_cliente', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:45:02,083 - market_data - INFO - Consultando precios para 10 activos...
+2026-01-24 22:45:02,083 - market_data - INFO - Procesando acciones: ['HIMS', 'HOOD', 'QSI', 'STKE', 'TSLA']
+2026-01-24 22:45:02,959 - market_data - INFO - Precio Finnhub obtenido: HIMS = $29.62
+2026-01-24 22:45:03,620 - market_data - INFO - Precio Finnhub obtenido: HOOD = $106.99
+2026-01-24 22:45:04,266 - market_data - INFO - Precio Finnhub obtenido: QSI = $1.25
+2026-01-24 22:45:04,915 - market_data - INFO - Precio Finnhub obtenido: STKE = $1.91
+2026-01-24 22:45:05,547 - market_data - INFO - Precio Finnhub obtenido: TSLA = $449.06
+2026-01-24 22:45:05,769 - market_data - INFO - Precio CoinGecko: BTC-USD = $88803
+2026-01-24 22:45:05,769 - market_data - INFO - Precio CoinGecko: JTO-USD = $0.334969
+2026-01-24 22:45:05,770 - market_data - INFO - Precio CoinGecko: JUP-USD = $0.197219
+2026-01-24 22:45:05,770 - market_data - INFO - Precio CoinGecko: NOS-USD = $0.259161
+2026-01-24 22:45:05,770 - market_data - INFO - Precio CoinGecko: SOL-USD = $126.38
+2026-01-24 22:45:06,699 - market_data - INFO - ✅ TRM actualizada: $3,669.15
+2026-01-24 22:50:52,296 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:50:54,520 - portfolio_manager - INFO - 📊 Datos RAW cargados: 85 filas
+2026-01-24 22:50:54,520 - portfolio_manager - INFO - Columnas después de normalizar: ['id_trx', 'fecha', 'id_cli', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:50:54,526 - portfolio_manager - INFO - 📊 Filtrado por estado: 83 transacciones activas
+2026-01-24 22:50:54,528 - portfolio_manager - INFO - ✅ Renombrado: id_cli → id_cliente
+2026-01-24 22:50:54,533 - portfolio_manager - INFO - 🔍 IDs únicos ANTES de filtrar: ['1152211354' '1152470168' '20/01/2026' '6883943536' 'DD9A888B-3A8']
+2026-01-24 22:50:54,533 - portfolio_manager - INFO - 🎯 Filtrando por: '1152211354'
+2026-01-24 22:50:54,535 - portfolio_manager - INFO - ✅ IDs únicos DESPUÉS de filtrar: ['1152211354']
+2026-01-24 22:50:54,535 - portfolio_manager - INFO - 📊 Transacciones cargadas: 60 filas (filtro: 1152211354)
+2026-01-24 22:50:55,662 - portfolio_manager - INFO - Precios históricos cargados: 5213 registros
+2026-01-24 22:50:55,670 - portfolio_manager - INFO - ✅ Validación OK: Todos los datos pertenecen a 1152211354
+2026-01-24 22:50:55,685 - portfolio_manager - INFO - Transacciones procesadas: 60 filas con columnas: ['id_trx', 'fecha', 'id_cliente', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:50:55,692 - market_data - INFO - Consultando precios para 10 activos...
+2026-01-24 22:50:55,692 - market_data - INFO - Procesando acciones: ['HIMS', 'HOOD', 'QSI', 'STKE', 'TSLA']
+2026-01-24 22:50:56,384 - market_data - INFO - Precio Finnhub obtenido: HIMS = $29.62
+2026-01-24 22:50:57,052 - market_data - INFO - Precio Finnhub obtenido: HOOD = $106.99
+2026-01-24 22:50:57,698 - market_data - INFO - Precio Finnhub obtenido: QSI = $1.25
+2026-01-24 22:50:58,334 - market_data - INFO - Precio Finnhub obtenido: STKE = $1.91
+2026-01-24 22:50:59,016 - market_data - INFO - Precio Finnhub obtenido: TSLA = $449.06
+2026-01-24 22:50:59,682 - market_data - INFO - Precio CoinGecko: BTC-USD = $88758
+2026-01-24 22:50:59,682 - market_data - INFO - Precio CoinGecko: JTO-USD = $0.334477
+2026-01-24 22:50:59,682 - market_data - INFO - Precio CoinGecko: JUP-USD = $0.197073
+2026-01-24 22:50:59,683 - market_data - INFO - Precio CoinGecko: NOS-USD = $0.259214
+2026-01-24 22:50:59,683 - market_data - INFO - Precio CoinGecko: SOL-USD = $126.34
+2026-01-24 22:51:01,044 - market_data - INFO - ✅ TRM actualizada: $3,669.15
+2026-01-24 22:51:32,554 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:51:34,987 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:51:36,715 - portfolio_manager - INFO - 📊 Datos RAW cargados: 85 filas
+2026-01-24 22:51:36,715 - portfolio_manager - INFO - Columnas después de normalizar: ['id_trx', 'fecha', 'id_cli', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:51:36,717 - portfolio_manager - INFO - 📊 Filtrado por estado: 83 transacciones activas
+2026-01-24 22:51:36,718 - portfolio_manager - INFO - ✅ Renombrado: id_cli → id_cliente
+2026-01-24 22:51:36,718 - portfolio_manager - INFO - 📊 Transacciones cargadas: 83 filas (filtro: None)
+2026-01-24 22:51:37,939 - portfolio_manager - INFO - Precios históricos cargados: 5213 registros
+2026-01-24 22:51:37,950 - portfolio_manager - INFO - Transacciones procesadas: 75 filas con columnas: ['id_trx', 'fecha', 'id_cliente', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:51:37,956 - market_data - INFO - Consultando precios para 13 activos...
+2026-01-24 22:51:37,956 - market_data - INFO - Procesando acciones: ['AAPL', 'HIMS', 'HOOD', 'NKE', 'PLTR', 'QSI', 'STKE', 'TSLA']
+2026-01-24 22:51:38,797 - market_data - INFO - Precio Finnhub obtenido: AAPL = $248.04
+2026-01-24 22:51:39,430 - market_data - INFO - Precio Finnhub obtenido: HIMS = $29.62
+2026-01-24 22:51:40,065 - market_data - INFO - Precio Finnhub obtenido: HOOD = $106.99
+2026-01-24 22:51:40,716 - market_data - INFO - Precio Finnhub obtenido: NKE = $65.04
+2026-01-24 22:51:41,396 - market_data - INFO - Precio Finnhub obtenido: PLTR = $169.6
+2026-01-24 22:51:42,038 - market_data - INFO - Precio Finnhub obtenido: QSI = $1.25
+2026-01-24 22:51:42,685 - market_data - INFO - Precio Finnhub obtenido: STKE = $1.91
+2026-01-24 22:51:43,365 - market_data - INFO - Precio Finnhub obtenido: TSLA = $449.06
+2026-01-24 22:51:43,509 - market_data - INFO - Precio CoinGecko: BTC-USD = $88758
+2026-01-24 22:51:43,510 - market_data - INFO - Precio CoinGecko: JTO-USD = $0.334477
+2026-01-24 22:51:43,510 - market_data - INFO - Precio CoinGecko: JUP-USD = $0.197073
+2026-01-24 22:51:43,510 - market_data - INFO - Precio CoinGecko: NOS-USD = $0.259214
+2026-01-24 22:51:43,510 - market_data - INFO - Precio CoinGecko: SOL-USD = $126.34
+2026-01-24 22:52:03,235 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:52:04,938 - portfolio_manager - INFO - 📊 Datos RAW cargados: 85 filas
+2026-01-24 22:52:04,938 - portfolio_manager - INFO - Columnas después de normalizar: ['id_trx', 'fecha', 'id_cli', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:52:04,940 - portfolio_manager - INFO - 📊 Filtrado por estado: 83 transacciones activas
+2026-01-24 22:52:04,941 - portfolio_manager - INFO - ✅ Renombrado: id_cli → id_cliente
+2026-01-24 22:52:04,942 - portfolio_manager - INFO - 🔍 IDs únicos ANTES de filtrar: ['1152211354' '1152470168' '20/01/2026' '6883943536' 'DD9A888B-3A8']
+2026-01-24 22:52:04,942 - portfolio_manager - INFO - 🎯 Filtrando por: '1152211354'
+2026-01-24 22:52:04,943 - portfolio_manager - INFO - ✅ IDs únicos DESPUÉS de filtrar: ['1152211354']
+2026-01-24 22:52:04,943 - portfolio_manager - INFO - 📊 Transacciones cargadas: 60 filas (filtro: 1152211354)
+2026-01-24 22:52:06,268 - portfolio_manager - INFO - Precios históricos cargados: 5213 registros
+2026-01-24 22:52:06,272 - portfolio_manager - INFO - ✅ Validación OK: Todos los datos pertenecen a 1152211354
+2026-01-24 22:52:06,277 - portfolio_manager - INFO - Transacciones procesadas: 60 filas con columnas: ['id_trx', 'fecha', 'id_cliente', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:52:06,280 - market_data - INFO - Consultando precios para 10 activos...
+2026-01-24 22:52:06,281 - market_data - INFO - Procesando acciones: ['HIMS', 'HOOD', 'QSI', 'STKE', 'TSLA']
+2026-01-24 22:52:07,034 - market_data - INFO - Precio Finnhub obtenido: HIMS = $29.62
+2026-01-24 22:52:07,844 - market_data - INFO - Precio Finnhub obtenido: HOOD = $106.99
+2026-01-24 22:52:08,666 - market_data - INFO - Precio Finnhub obtenido: QSI = $1.25
+2026-01-24 22:52:09,358 - market_data - INFO - Precio Finnhub obtenido: STKE = $1.91
+2026-01-24 22:52:10,129 - market_data - INFO - Precio Finnhub obtenido: TSLA = $449.06
+2026-01-24 22:52:10,367 - market_data - INFO - Precio CoinGecko: BTC-USD = $88744
+2026-01-24 22:52:10,368 - market_data - INFO - Precio CoinGecko: JTO-USD = $0.334446
+2026-01-24 22:52:10,368 - market_data - INFO - Precio CoinGecko: JUP-USD = $0.197048
+2026-01-24 22:52:10,368 - market_data - INFO - Precio CoinGecko: NOS-USD = $0.259213
+2026-01-24 22:52:10,368 - market_data - INFO - Precio CoinGecko: SOL-USD = $126.34
+2026-01-24 22:52:21,607 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:52:23,294 - portfolio_manager - INFO - 📊 Datos RAW cargados: 85 filas
+2026-01-24 22:52:23,295 - portfolio_manager - INFO - Columnas después de normalizar: ['id_trx', 'fecha', 'id_cli', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:52:23,296 - portfolio_manager - INFO - 📊 Filtrado por estado: 83 transacciones activas
+2026-01-24 22:52:23,297 - portfolio_manager - INFO - ✅ Renombrado: id_cli → id_cliente
+2026-01-24 22:52:23,298 - portfolio_manager - INFO - 🔍 IDs únicos ANTES de filtrar: ['1152211354' '1152470168' '20/01/2026' '6883943536' 'DD9A888B-3A8']
+2026-01-24 22:52:23,298 - portfolio_manager - INFO - 🎯 Filtrando por: '1152211354'
+2026-01-24 22:52:23,299 - portfolio_manager - INFO - ✅ IDs únicos DESPUÉS de filtrar: ['1152211354']
+2026-01-24 22:52:23,299 - portfolio_manager - INFO - 📊 Transacciones cargadas: 60 filas (filtro: 1152211354)
+2026-01-24 22:52:24,369 - portfolio_manager - INFO - Precios históricos cargados: 5213 registros
+2026-01-24 22:52:24,375 - portfolio_manager - INFO - ✅ Validación OK: Todos los datos pertenecen a 1152211354
+2026-01-24 22:52:24,380 - portfolio_manager - INFO - Transacciones procesadas: 60 filas con columnas: ['id_trx', 'fecha', 'id_cliente', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:52:24,384 - market_data - INFO - Consultando precios para 10 activos...
+2026-01-24 22:52:24,384 - market_data - INFO - Procesando acciones: ['HIMS', 'HOOD', 'QSI', 'STKE', 'TSLA']
+2026-01-24 22:52:25,050 - market_data - INFO - Precio Finnhub obtenido: HIMS = $29.62
+2026-01-24 22:52:25,729 - market_data - INFO - Precio Finnhub obtenido: HOOD = $106.99
+2026-01-24 22:52:26,376 - market_data - INFO - Precio Finnhub obtenido: QSI = $1.25
+2026-01-24 22:52:27,035 - market_data - INFO - Precio Finnhub obtenido: STKE = $1.91
+2026-01-24 22:52:27,688 - market_data - INFO - Precio Finnhub obtenido: TSLA = $449.06
+2026-01-24 22:52:27,833 - market_data - INFO - Precio CoinGecko: BTC-USD = $88744
+2026-01-24 22:52:27,834 - market_data - INFO - Precio CoinGecko: JTO-USD = $0.334446
+2026-01-24 22:52:27,834 - market_data - INFO - Precio CoinGecko: JUP-USD = $0.197048
+2026-01-24 22:52:27,834 - market_data - INFO - Precio CoinGecko: NOS-USD = $0.259213
+2026-01-24 22:52:27,834 - market_data - INFO - Precio CoinGecko: SOL-USD = $126.34
+2026-01-24 22:52:30,345 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:53:52,568 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:57:31,216 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:57:33,496 - portfolio_manager - INFO - Usuarios cargados: 9 registros
+2026-01-24 22:57:35,213 - portfolio_manager - INFO - 📊 Datos RAW cargados: 85 filas
+2026-01-24 22:57:35,213 - portfolio_manager - INFO - Columnas después de normalizar: ['id_trx', 'fecha', 'id_cli', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:57:35,217 - portfolio_manager - INFO - 📊 Filtrado por estado: 83 transacciones activas
+2026-01-24 22:57:35,219 - portfolio_manager - INFO - ✅ Renombrado: id_cli → id_cliente
+2026-01-24 22:57:35,219 - portfolio_manager - INFO - 📊 Transacciones cargadas: 83 filas (filtro: None)
+2026-01-24 22:57:36,297 - portfolio_manager - INFO - Precios históricos cargados: 5213 registros
+2026-01-24 22:57:36,323 - portfolio_manager - INFO - Transacciones procesadas: 75 filas con columnas: ['id_trx', 'fecha', 'id_cliente', 'tipo_trx', 'categoria', 'plataforma', 'ticker', 'cantidad', 'precio_x_unit_usd', 'trm', 'costo_total_usd', 'comision_usd', 'palanca_x', 'estado']
+2026-01-24 22:57:36,330 - market_data - INFO - Consultando precios para 13 activos...
+2026-01-24 22:57:36,330 - market_data - INFO - Procesando acciones: ['AAPL', 'HIMS', 'HOOD', 'NKE', 'PLTR', 'QSI', 'STKE', 'TSLA']
+2026-01-24 22:57:37,027 - market_data - INFO - Precio Finnhub obtenido: AAPL = $248.04
+2026-01-24 22:57:37,650 - market_data - INFO - Precio Finnhub obtenido: HIMS = $29.62
+2026-01-24 22:57:38,368 - market_data - INFO - Precio Finnhub obtenido: HOOD = $106.99
+2026-01-24 22:57:38,996 - market_data - INFO - Precio Finnhub obtenido: NKE = $65.04
+2026-01-24 22:57:39,630 - market_data - INFO - Precio Finnhub obtenido: PLTR = $169.6
+2026-01-24 22:57:40,271 - market_data - INFO - Precio Finnhub obtenido: QSI = $1.25
+2026-01-24 22:57:40,936 - market_data - INFO - Precio Finnhub obtenido: STKE = $1.91
+2026-01-24 22:57:41,646 - market_data - INFO - Precio Finnhub obtenido: TSLA = $449.06
+2026-01-24 22:57:42,336 - market_data - INFO - Precio CoinGecko: BTC-USD = $88816
+2026-01-24 22:57:42,336 - market_data - INFO - Precio CoinGecko: JTO-USD = $0.335333
+2026-01-24 22:57:42,336 - market_data - INFO - Precio CoinGecko: JUP-USD = $0.197069
+2026-01-24 22:57:42,336 - market_data - INFO - Precio CoinGecko: NOS-USD = $0.259139
+2026-01-24 22:57:42,336 - market_data - INFO - Precio CoinGecko: SOL-USD = $126.38
+2026-01-24 23:00:47,618 - portfolio_manager - INFO - Usuarios cargados: 9 registros
