@@ -1109,6 +1109,70 @@ def validate_ticker(ticker):
     }
 
 
+def obtener_precio_rapido(ticker):
+    """
+    Obtiene el precio de un ticker SIN consultar APIs externas.
+    Usa precios ya cargados en session_state o precios de referencia.
+
+    Args:
+        ticker: str - Símbolo del ticker
+
+    Returns:
+        dict: {'valid': bool, 'price': float, 'source': str}
+    """
+    ticker_clean = ticker.upper().strip()
+
+    # 1. Buscar en df_final_base (precios ya cargados)
+    if 'df_final_base' in st.session_state:
+        df = st.session_state['df_final_base']
+        if not df.empty and 'ticker' in df.columns and 'precio_market' in df.columns:
+            match = df[df['ticker'].str.upper() == ticker_clean]
+            if not match.empty:
+                precio = match['precio_market'].iloc[0]
+                return {'valid': True, 'price': float(precio), 'source': 'portfolio'}
+
+    # 2. Buscar en datos de admin
+    if 'admin_data' in st.session_state:
+        data = st.session_state['admin_data']
+        df_global = data.get('df_final_global', pd.DataFrame())
+        if not df_global.empty and 'ticker' in df_global.columns and 'precio_market' in df_global.columns:
+            match = df_global[df_global['ticker'].str.upper() == ticker_clean]
+            if not match.empty:
+                precio = match['precio_market'].iloc[0]
+                return {'valid': True, 'price': float(precio), 'source': 'admin_cache'}
+
+    # 3. Precios de referencia estáticos (actualizados periódicamente)
+    PRECIOS_REFERENCIA = {
+        # Acciones populares
+        'AAPL': 185.0, 'MSFT': 420.0, 'GOOGL': 175.0, 'AMZN': 185.0,
+        'NVDA': 140.0, 'TSLA': 250.0, 'META': 500.0, 'NFLX': 650.0,
+        'AMD': 160.0, 'INTC': 45.0, 'CRM': 270.0, 'ORCL': 125.0,
+        'JPM': 200.0, 'V': 280.0, 'MA': 450.0, 'BAC': 35.0,
+        'WMT': 165.0, 'PG': 165.0, 'KO': 60.0, 'PEP': 175.0,
+        'DIS': 110.0, 'PYPL': 65.0, 'ADBE': 550.0, 'CSCO': 50.0,
+        'NKE': 100.0, 'MCD': 290.0, 'COST': 750.0, 'HD': 380.0,
+        # Crypto
+        'BTC-USD': 100000.0, 'ETH-USD': 3500.0, 'SOL-USD': 200.0,
+        'BNB-USD': 700.0, 'XRP-USD': 2.5, 'ADA-USD': 1.0,
+        'DOGE-USD': 0.35, 'DOT-USD': 7.0, 'AVAX-USD': 40.0,
+        'MATIC-USD': 1.0, 'LINK-USD': 20.0, 'UNI-USD': 12.0,
+        # ETFs
+        'SPY': 520.0, 'QQQ': 450.0, 'VOO': 480.0, 'VTI': 260.0,
+        'IWM': 225.0, 'DIA': 400.0, 'ARKK': 55.0, 'SCHD': 80.0,
+        'VT': 110.0, 'VEA': 50.0, 'VWO': 45.0, 'JEPI': 58.0,
+    }
+
+    if ticker_clean in PRECIOS_REFERENCIA:
+        return {
+            'valid': True,
+            'price': PRECIOS_REFERENCIA[ticker_clean],
+            'source': 'referencia'
+        }
+
+    # 4. Ticker válido pero sin precio conocido
+    return {'valid': True, 'price': 0.0, 'source': 'manual'}
+
+
 def validar_y_normalizar_ticker(ticker_input):
     """
     Valida y normaliza un ticker antes de agregarlo al portfolio.
@@ -1402,10 +1466,9 @@ def render_modal_operacion_premium(target_id_cli, key_suffix, nombre_cliente="Cl
                         if st.button("Seleccionar", 
                                      key=f"select_{resultado['ticker']}_{key_suffix}",
                                      use_container_width=True):
-                            # Obtener precio actual
-                            with st.spinner(f"Obteniendo precio de {resultado['ticker']}..."):
-                                precio_data = obtener_precio_ticker_cached(resultado['ticker'])
-                            
+                            # Obtener precio (sin llamar API - usa cache)
+                            precio_data = obtener_precio_rapido(resultado['ticker'])
+
                             # Guardar en estado
                             st.session_state[f'ticker_seleccionado_{key_suffix}'] = resultado
                             st.session_state[f'precio_auto_{key_suffix}'] = precio_data.get('price', 0.0)
@@ -1417,20 +1480,24 @@ def render_modal_operacion_premium(target_id_cli, key_suffix, nombre_cliente="Cl
                 st.info("💡 No encontramos ese ticker. Intenta con el símbolo exacto (Ej: AAPL)")
         
         else:
-            # Obtener tickers del portafolio del usuario (si tiene)
+            # Obtener tickers del portafolio del usuario (usar cache, sin llamar API)
             tickers_usuario = []
-            try:
-                _, df_portafolio, _, _ = portfolio_manager.procesar_portafolio_completo(
-                    cliente_id_filtro=target_id_cli,
-                    incluir_historia=False
-                )
-                if not df_portafolio.empty and 'ticker' in df_portafolio.columns:
-                    # Ordenar por valor (los más valiosos primero)
+
+            # Primero intentar con datos ya cargados en session_state
+            if 'df_final_base' in st.session_state and not st.session_state['df_final_base'].empty:
+                df_portafolio = st.session_state['df_final_base']
+                if 'ticker' in df_portafolio.columns:
                     if 'valor_usd' in df_portafolio.columns:
                         df_portafolio = df_portafolio.sort_values('valor_usd', ascending=False)
                     tickers_usuario = df_portafolio['ticker'].tolist()
-            except:
-                pass
+            elif 'admin_data' in st.session_state:
+                # Para admins, buscar tickers del cliente seleccionado
+                data = st.session_state['admin_data']
+                df_clean = data.get('df_clean_global', pd.DataFrame())
+                if not df_clean.empty and 'id_cliente' in df_clean.columns:
+                    df_cli = df_clean[df_clean['id_cliente'].astype(str).str.strip() == str(target_id_cli).strip()]
+                    if not df_cli.empty and 'ticker' in df_cli.columns:
+                        tickers_usuario = df_cli['ticker'].unique().tolist()
 
             # Si tiene activos, mostrarlos primero
             if tickers_usuario:
@@ -1458,8 +1525,8 @@ def render_modal_operacion_premium(target_id_cli, key_suffix, nombre_cliente="Cl
                         if st.button(f"{icono} {ticker}",
                                      key=f"usr_{ticker}_{key_suffix}",
                                      use_container_width=True):
-                            with st.spinner(f"Obteniendo precio de {ticker}..."):
-                                precio_data = obtener_precio_ticker_cached(ticker)
+                            # Usar precio del cache (sin llamar API)
+                            precio_data = obtener_precio_rapido(ticker)
 
                             st.session_state[f'ticker_seleccionado_{key_suffix}'] = {
                                 'ticker': ticker,
@@ -1502,8 +1569,8 @@ def render_modal_operacion_premium(target_id_cli, key_suffix, nombre_cliente="Cl
                         if st.button(f"{icono} {resultado['ticker']}",
                                      key=f"pop_{resultado['ticker']}_{key_suffix}",
                                      use_container_width=True):
-                            with st.spinner(f"Obteniendo precio de {resultado['ticker']}..."):
-                                precio_data = obtener_precio_ticker_cached(resultado['ticker'])
+                            # Usar precio del cache (sin llamar API)
+                            precio_data = obtener_precio_rapido(resultado['ticker'])
 
                             st.session_state[f'ticker_seleccionado_{key_suffix}'] = resultado
                             st.session_state[f'precio_auto_{key_suffix}'] = precio_data.get('price', 0.0)
@@ -4982,7 +5049,7 @@ def page_clientes():
 
     data = st.session_state.get('admin_data', {})
     df_all_users = data.get('df_all_users', pd.DataFrame())
-    df_final_global = data.get('df_final_global', pd.DataFrame())
+    df_clean_global = data.get('df_clean_global', pd.DataFrame())
 
     if not df_all_users.empty:
         # ============ FILTRO DE BÚSQUEDA ============
@@ -5003,23 +5070,46 @@ def page_clientes():
                 clientes['id_cliente'].astype(str).str.lower().str.contains(filtro_lower, na=False)
             ]
 
-        # Calcular métricas por cliente
+        # ============ PRE-CALCULAR PRECIOS UNA SOLA VEZ ============
+        precios_cache = {}
+        if not df_clean_global.empty and 'ticker' in df_clean_global.columns:
+            tickers_unicos = df_clean_global['ticker'].unique().tolist()
+            if tickers_unicos:
+                import market_data
+                # Crear df temporal para obtener todos los precios de una vez
+                df_temp = pd.DataFrame({'ticker': tickers_unicos, 'cantidad': [1]*len(tickers_unicos), 'costo_total_usd': [1]*len(tickers_unicos)})
+                df_precios = market_data.obtener_precios(df_temp)
+                if not df_precios.empty and 'precio_market' in df_precios.columns:
+                    precios_cache = dict(zip(df_precios['ticker'], df_precios['precio_market']))
+
+        # Calcular métricas por cliente usando df_clean_global
         clientes_data = []
         for _, cliente in clientes.iterrows():
-            id_cli = cliente['id_cliente']
+            id_cli = str(cliente['id_cliente']).strip()
             nombre = cliente['nombre']
 
-            if not df_final_global.empty and 'id_cliente' in df_final_global.columns:
-                df_cliente = df_final_global[df_final_global['id_cliente'] == id_cli]
-                valor = df_cliente['valor_usd'].sum() if 'valor_usd' in df_cliente.columns else 0
-                costo = df_cliente['costo_total_usd'].sum() if 'costo_total_usd' in df_cliente.columns else 0
-                pnl = valor - costo
-                num_activos = len(df_cliente)
-            else:
-                valor = 0
-                costo = 0
-                pnl = 0
-                num_activos = 0
+            valor = 0
+            costo = 0
+            pnl = 0
+            num_activos = 0
+
+            if not df_clean_global.empty and 'id_cliente' in df_clean_global.columns:
+                # Filtrar transacciones del cliente
+                df_cli = df_clean_global[df_clean_global['id_cliente'].astype(str).str.strip() == id_cli].copy()
+
+                if not df_cli.empty:
+                    # Calcular kardex individual para este cliente
+                    df_kardex_cli = portfolio_manager.calcular_kardex(df_cli, consolidar=True)
+
+                    if not df_kardex_cli.empty:
+                        # Usar precios del cache (ya pre-calculados)
+                        df_kardex_cli['precio_market'] = df_kardex_cli['ticker'].map(precios_cache).fillna(0)
+                        df_kardex_cli['valor_usd'] = df_kardex_cli['precio_market'] * df_kardex_cli['cantidad']
+
+                        valor = df_kardex_cli['valor_usd'].sum()
+                        costo = df_kardex_cli['costo_total_usd'].sum()
+                        pnl = valor - costo
+                        num_activos = len(df_kardex_cli[df_kardex_cli['cantidad'] > 0])
 
             clientes_data.append({
                 'nombre': nombre,
