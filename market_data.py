@@ -1,6 +1,8 @@
-import pandas as pd
-import requests
-import streamlit as st
+"""
+Market Data - Module for fetching market prices
+Uses yfinance for stocks/ETFs and CoinGecko for cryptocurrencies.
+"""
+
 from pycoingecko import CoinGeckoAPI
 import yfinance as yf
 import logging
@@ -10,10 +12,9 @@ logger = logging.getLogger(__name__)
 cg = CoinGeckoAPI()
 
 # ============================================================================
-# MAPEO DE CRIPTOMONEDAS - Acepta con o sin sufijo -USD
+# CRYPTOCURRENCY MAPPING
 # ============================================================================
-CRIPTOS_COINGECKO = {
-    # Ticker sin sufijo → ID de CoinGecko
+CRYPTO_COINGECKO = {
     'BTC': 'bitcoin',
     'ETH': 'ethereum',
     'SOL': 'solana',
@@ -52,7 +53,6 @@ CRIPTOS_COINGECKO = {
     'SHIB': 'shiba-inu',
     'BONK': 'bonk',
     'WIF': 'dogwifcoin',
-    # Solana ecosystem
     'JUP': 'jupiter-exchange-solana',
     'JTO': 'jito-governance-token',
     'NOS': 'nosana',
@@ -60,309 +60,204 @@ CRIPTOS_COINGECKO = {
     'RAY': 'raydium',
     'ORCA': 'orca',
     'MNGO': 'mango-markets',
-    # Stablecoins (precio ~1 USD)
     'USDT': 'tether',
     'USDC': 'usd-coin',
     'DAI': 'dai',
-    'BUSD': 'binance-usd',
+    'BNB': 'binancecoin',
 }
 
 
-def normalizar_ticker_cripto(ticker):
+def normalize_crypto_ticker(ticker):
     """
-    Normaliza un ticker de cripto.
-    Acepta: BTC, BTC-USD, btc, Btc → retorna 'BTC'
+    Normalizes a crypto ticker.
+    Accepts: BTC, BTC-USD, btc -> returns 'BTC'
     """
     clean = ticker.upper().strip()
-    # Quitar sufijos comunes
     for suffix in ['-USD', '-USDT', '-PERP', '/USD', '/USDT']:
         if clean.endswith(suffix):
             clean = clean[:-len(suffix)]
     return clean
 
 
-def es_cripto(ticker):
-    """Detecta si un ticker es criptomoneda conocida"""
-    ticker_normalizado = normalizar_ticker_cripto(ticker)
-    return ticker_normalizado in CRIPTOS_COINGECKO
+def is_crypto(ticker):
+    """Detects if a ticker is a known cryptocurrency"""
+    normalized = normalize_crypto_ticker(ticker)
+    return normalized in CRYPTO_COINGECKO
 
 
-def obtener_api_key():
-    if "FINNHUB_KEY" in st.secrets:
-        return st.secrets["FINNHUB_KEY"]
-    elif "general" in st.secrets and "FINNHUB_API_KEY" in st.secrets["general"]:
-        return st.secrets["general"]["FINNHUB_API_KEY"]
-    else:
-        return "TU_LLAVE_PEGADA_AQUI_SOLO_COMO_ULTIMO_RECURSO"
-
-
-def obtener_trm_actual():
-    """Consulta TRM oficial del Banco de la República de Colombia"""
-    try:
-        url = "https://www.datos.gov.co/resource/32sa-8pi3.json"
-        params = {
-            "$limit": 1,
-            "$order": "vigenciadesde DESC"
-        }
-        response = requests.get(url, params=params, timeout=5)
-        data = response.json()
-
-        if data and len(data) > 0:
-            trm = float(data[0]['valor'])
-            logger.info(f"TRM actualizada: ${trm:,.2f}")
-            return trm
-        else:
-            raise ValueError("API no retorno datos")
-
-    except Exception as e:
-        logger.warning(f"Error obteniendo TRM: {e}. Usando fallback.")
-        return 4100.0  # Fallback razonable
-
-
-def obtener_precio_finnhub(ticker, api_key):
-    """Consulta oficial a Finnhub (mercado US)"""
-    try:
-        url = f"https://finnhub.io/api/v1/quote?symbol={ticker}&token={api_key}"
-        response = requests.get(url, timeout=5)
-        data = response.json()
-
-        if 'c' in data and data['c'] > 0:
-            logger.info(f"Finnhub: {ticker} = ${data['c']}")
-            return float(data['c'])
-        else:
-            return 0.0
-    except Exception as e:
-        logger.error(f"Error Finnhub ({ticker}): {str(e)}")
-        return 0.0
-
-
-def obtener_precio_yfinance(ticker, sufijos_intentar=None):
+def get_price_yfinance(ticker):
     """
-    Consulta precio via yfinance con fallback de sufijos.
+    Fetches price via yfinance.
 
     Args:
-        ticker: str - Ticker a buscar
-        sufijos_intentar: list - Lista de sufijos a probar si el directo falla
-                         Default: ['', '.CL'] (directo, luego Colombia)
+        ticker: str - Ticker to fetch
 
     Returns:
-        tuple: (precio, ticker_encontrado) - precio=0 si no se encuentra
+        float: price or 0 if not found
     """
-    if sufijos_intentar is None:
-        sufijos_intentar = ['', '.CL']  # Directo, luego Colombia
-
     ticker_clean = ticker.upper().strip()
 
-    for sufijo in sufijos_intentar:
-        ticker_intentar = f"{ticker_clean}{sufijo}"
+    try:
+        stock = yf.Ticker(ticker_clean)
+
+        # Try to get price
+        price = None
+
+        # Method 1: fast_info
         try:
-            stock = yf.Ticker(ticker_intentar)
+            price = stock.fast_info.get('lastPrice', 0)
+        except Exception:
+            pass
 
-            # Intentar obtener precio de varias formas
-            price = None
-
-            # Método 1: fast_info (más rápido)
+        # Method 2: info
+        if not price or price <= 0:
             try:
-                price = stock.fast_info.get('lastPrice', 0)
-            except:
+                info = stock.info
+                price = info.get('currentPrice') or info.get('regularMarketPrice') or info.get('previousClose')
+            except Exception:
                 pass
 
-            # Método 2: info (más completo pero más lento)
-            if not price or price <= 0:
-                try:
-                    info = stock.info
-                    price = info.get('currentPrice') or info.get('regularMarketPrice') or info.get('previousClose')
-                except:
-                    pass
+        if price and price > 0:
+            logger.info(f"yfinance: {ticker_clean} = ${price}")
+            return float(price)
 
-            if price and price > 0:
-                logger.info(f"yfinance: {ticker_intentar} = ${price}")
-                return float(price), ticker_intentar
-
-        except Exception as e:
-            logger.debug(f"yfinance error para {ticker_intentar}: {e}")
-            continue
-
-    return 0.0, ticker_clean
-
-
-def obtener_precio_coingecko(ticker):
-    """
-    Obtiene precio de cripto via CoinGecko.
-    Acepta ticker con o sin sufijo -USD.
-    """
-    ticker_normalizado = normalizar_ticker_cripto(ticker)
-
-    if ticker_normalizado not in CRIPTOS_COINGECKO:
-        return 0.0
-
-    try:
-        cg_id = CRIPTOS_COINGECKO[ticker_normalizado]
-        data = cg.get_price(ids=[cg_id], vs_currencies='usd')
-
-        if cg_id in data and 'usd' in data[cg_id]:
-            precio = data[cg_id]['usd']
-            logger.info(f"CoinGecko: {ticker} ({cg_id}) = ${precio}")
-            return float(precio)
     except Exception as e:
-        logger.error(f"Error CoinGecko ({ticker}): {str(e)}")
+        logger.debug(f"yfinance error for {ticker_clean}: {e}")
 
     return 0.0
 
 
-def obtener_precio_ticker(ticker):
+def get_price_coingecko(ticker):
     """
-    Obtiene el precio de un ticker usando la cadena de fallbacks:
+    Fetches crypto price via CoinGecko.
+    Accepts ticker with or without -USD suffix.
+    """
+    normalized = normalize_crypto_ticker(ticker)
 
-    1. Si es cripto conocida → CoinGecko
-    2. Si es acción → Finnhub (mercado US)
-    3. Si Finnhub = 0 → yfinance (directo)
-    4. Si yfinance = 0 → yfinance con .CL (Colombia)
+    if normalized not in CRYPTO_COINGECKO:
+        return 0.0
+
+    try:
+        cg_id = CRYPTO_COINGECKO[normalized]
+        data = cg.get_price(ids=[cg_id], vs_currencies='usd')
+
+        if cg_id in data and 'usd' in data[cg_id]:
+            price = data[cg_id]['usd']
+            logger.info(f"CoinGecko: {ticker} ({cg_id}) = ${price}")
+            return float(price)
+    except Exception as e:
+        logger.error(f"CoinGecko error ({ticker}): {str(e)}")
+
+    return 0.0
+
+
+def get_ticker_price(ticker):
+    """
+    Gets the price of a ticker using fallback chain:
+    1. If known crypto -> CoinGecko
+    2. If stock/ETF -> yfinance
 
     Args:
-        ticker: str - El ticker a consultar (ej: 'AAPL', 'BTC', 'PFBCOLOM')
+        ticker: str - The ticker to query
 
     Returns:
-        dict: {'price': float, 'source': str, 'ticker_usado': str}
+        dict: {'price': float, 'source': str}
     """
     ticker_clean = ticker.upper().strip()
 
-    # 1. CRIPTOMONEDAS - CoinGecko
-    if es_cripto(ticker_clean):
-        precio = obtener_precio_coingecko(ticker_clean)
-        if precio > 0:
+    # 1. CRYPTOCURRENCIES - CoinGecko
+    if is_crypto(ticker_clean):
+        price = get_price_coingecko(ticker_clean)
+        if price > 0:
             return {
-                'price': precio,
+                'price': price,
                 'source': 'CoinGecko',
-                'ticker_usado': ticker_clean
             }
 
-    # 2. ACCIONES - Finnhub (mercado US)
-    api_key = obtener_api_key()
-    precio = obtener_precio_finnhub(ticker_clean, api_key)
-    if precio > 0:
+    # 2. STOCKS/ETFs - yfinance
+    price = get_price_yfinance(ticker_clean)
+    if price > 0:
         return {
-            'price': precio,
-            'source': 'Finnhub',
-            'ticker_usado': ticker_clean
-        }
-
-    # 3. FALLBACK - yfinance (directo y luego con .CL para Colombia)
-    precio, ticker_encontrado = obtener_precio_yfinance(ticker_clean)
-    if precio > 0:
-        return {
-            'price': precio,
+            'price': price,
             'source': 'yfinance',
-            'ticker_usado': ticker_encontrado
         }
 
-    # 4. No se encontró precio
-    logger.warning(f"No se pudo obtener precio para {ticker_clean} en ninguna fuente")
+    # 3. Price not found
+    logger.warning(f"Could not get price for {ticker_clean}")
     return {
         'price': 0.0,
         'source': 'none',
-        'ticker_usado': ticker_clean
     }
 
 
-def obtener_precios(df_inventario):
+def obtener_precios(df_inventory):
     """
-    Obtiene precios para todos los tickers en el inventario.
-    Usa la cadena de fallbacks: CoinGecko → Finnhub → yfinance
+    Fetches prices for all tickers in the inventory.
+    Uses CoinGecko for cryptos and yfinance for stocks.
 
     Args:
-        df_inventario: DataFrame con columna 'ticker'
+        df_inventory: DataFrame with 'ticker' column
 
     Returns:
-        DataFrame con columnas adicionales: 'precio_market', 'valor_usd'
+        DataFrame with additional columns: 'precio_market', 'valor_usd'
     """
-    logger.info(f"Consultando precios para {len(df_inventario)} activos...")
-    precios = {}
-    fuentes = {}
+    logger.info(f"Fetching prices for {len(df_inventory)} assets...")
+    prices = {}
 
-    tickers = df_inventario['ticker'].unique()
+    tickers = df_inventory['ticker'].unique()
 
-    # Separar criptos de acciones para optimizar consultas
-    tickers_cripto = [t for t in tickers if es_cripto(t)]
-    tickers_acciones = [t for t in tickers if not es_cripto(t)]
+    # Separate cryptos from stocks
+    crypto_tickers = [t for t in tickers if is_crypto(t)]
+    stock_tickers = [t for t in tickers if not is_crypto(t)]
 
-    # 1. CRIPTOMONEDAS - Consulta batch a CoinGecko (más eficiente)
-    if tickers_cripto:
-        logger.info(f"Procesando {len(tickers_cripto)} criptomonedas...")
+    # 1. CRYPTOCURRENCIES - Batch query to CoinGecko
+    if crypto_tickers:
+        logger.info(f"Processing {len(crypto_tickers)} cryptocurrencies...")
         try:
-            # Obtener IDs de CoinGecko
-            ids_cg = []
+            cg_ids = []
             ticker_to_id = {}
-            for t in tickers_cripto:
-                t_norm = normalizar_ticker_cripto(t)
-                if t_norm in CRIPTOS_COINGECKO:
-                    cg_id = CRIPTOS_COINGECKO[t_norm]
-                    ids_cg.append(cg_id)
+            for t in crypto_tickers:
+                t_norm = normalize_crypto_ticker(t)
+                if t_norm in CRYPTO_COINGECKO:
+                    cg_id = CRYPTO_COINGECKO[t_norm]
+                    cg_ids.append(cg_id)
                     ticker_to_id[t] = cg_id
 
-            if ids_cg:
-                data_cg = cg.get_price(ids=ids_cg, vs_currencies='usd')
+            if cg_ids:
+                cg_data = cg.get_price(ids=cg_ids, vs_currencies='usd')
                 for t, cg_id in ticker_to_id.items():
-                    if cg_id in data_cg and 'usd' in data_cg[cg_id]:
-                        precios[t] = data_cg[cg_id]['usd']
-                        fuentes[t] = 'CoinGecko'
-                        logger.info(f"CoinGecko: {t} = ${precios[t]}")
+                    if cg_id in cg_data and 'usd' in cg_data[cg_id]:
+                        prices[t] = cg_data[cg_id]['usd']
+                        logger.info(f"CoinGecko: {t} = ${prices[t]}")
         except Exception as e:
-            logger.error(f"Error batch CoinGecko: {str(e)}")
-            # Fallback individual si falla el batch
-            for t in tickers_cripto:
-                if t not in precios:
-                    precio = obtener_precio_coingecko(t)
-                    if precio > 0:
-                        precios[t] = precio
-                        fuentes[t] = 'CoinGecko'
+            logger.error(f"CoinGecko batch error: {str(e)}")
+            # Individual fallback
+            for t in crypto_tickers:
+                if t not in prices:
+                    price = get_price_coingecko(t)
+                    if price > 0:
+                        prices[t] = price
 
-    # 2. ACCIONES - Finnhub + fallback yfinance
-    if tickers_acciones:
-        logger.info(f"Procesando {len(tickers_acciones)} acciones...")
-        api_key = obtener_api_key()
+    # 2. STOCKS/ETFs - yfinance
+    if stock_tickers:
+        logger.info(f"Processing {len(stock_tickers)} stocks/ETFs...")
 
-        for t in tickers_acciones:
+        for t in stock_tickers:
             clean_ticker = t.strip().upper()
-
-            # Intentar Finnhub primero
-            price = obtener_precio_finnhub(clean_ticker, api_key)
+            price = get_price_yfinance(clean_ticker)
             if price > 0:
-                precios[t] = price
-                fuentes[t] = 'Finnhub'
+                prices[t] = price
             else:
-                # Fallback a yfinance
-                price, ticker_usado = obtener_precio_yfinance(clean_ticker)
-                if price > 0:
-                    precios[t] = price
-                    fuentes[t] = f'yfinance ({ticker_usado})'
-                    logger.info(f"Fallback yfinance exitoso: {t} -> {ticker_usado} = ${price}")
-                else:
-                    precios[t] = 0.0
-                    fuentes[t] = 'none'
-                    logger.warning(f"Sin precio disponible para: {t}")
+                prices[t] = 0.0
+                logger.warning(f"No price available for: {t}")
 
-    # Mapeo final al DataFrame
-    df_inventario['precio_market'] = df_inventario['ticker'].map(precios).fillna(0.0)
-    df_inventario['valor_usd'] = df_inventario['cantidad'] * df_inventario['precio_market']
+    # Map prices to DataFrame
+    df_inventory['precio_market'] = df_inventory['ticker'].map(prices).fillna(0.0)
+    df_inventory['valor_usd'] = df_inventory['cantidad'] * df_inventory['precio_market']
 
-    # Log resumen
-    tickers_sin_precio = [t for t, p in precios.items() if p == 0]
-    if tickers_sin_precio:
-        logger.warning(f"Tickers sin precio: {tickers_sin_precio}")
+    # Log summary
+    tickers_without_price = [t for t, p in prices.items() if p == 0]
+    if tickers_without_price:
+        logger.warning(f"Tickers without price: {tickers_without_price}")
 
-    return df_inventario
-
-
-# ============================================================================
-# COMPATIBILIDAD - Mantener mapeo antiguo para código legacy
-# ============================================================================
-MAPEO_COINGECKO = {
-    'NOS-USD': 'nosana',
-    'SHDW-USD': 'genesysgo-shadow',
-    'JUP-USD': 'jupiter-exchange-solana',
-    'JTO-USD': 'jito-governance-token',
-    'SOL-USD': 'solana',
-    'BTC-USD': 'bitcoin',
-    'ETH-USD': 'ethereum'
-}
+    return df_inventory
